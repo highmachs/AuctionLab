@@ -1,4 +1,4 @@
-"""Reproducible PyTorch training loop for AuctionGRU."""
+"""Reproducible training pipeline for AuctionGRU with train-only normalization."""
 
 from __future__ import annotations
 
@@ -7,52 +7,66 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 import torch
 import torch.nn as nn
-from auctionlab.features.extractor import FEATURE_VERSION
+from auctionlab.features.extractor import FEATURE_NAMES, FEATURE_VERSION
 from auctionlab.models.gru.model import AuctionGRU
+from torch.utils.data import DataLoader, TensorDataset
 
 
 @dataclass
 class TrainConfig:
+    seed: int = 42
     hidden_size: int = 128
     num_layers: int = 2
     dropout: float = 0.20
     epochs: int = 20
     batch_size: int = 32
-    learning_rate: float = 1e-3
-    weight_decay: float = 1e-4
-    early_stop_patience: int = 5
+    learning_rate: float = 0.001
+    weight_decay: float = 0.0001
+    early_stop_patience: int = 6
     gradient_clip: float = 1.0
-    seed: int = 42
+
+
+def _to_sequences(df: pl.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    sims = df.select("simulation_id").unique(maintain_order=True)["simulation_id"].to_list()
+    xs, yd, ydir, ytox = [], [], [], []
+    for sid in sims:
+        sub = df.filter(pl.col("simulation_id") == sid).sort("step")
+        xs.append(sub.select(FEATURE_NAMES).to_numpy().astype(np.float32))
+        yd.append(float(sub["drift_ticks"][0]))
+        ydir.append(int(sub["direction"][0]) + 1)  # map -1,0,1 -> 0,1,2
+        ytox.append(float(sub["toxicity"][0]))
+    return (
+        np.stack(xs),
+        np.array(yd, dtype=np.float32),
+        np.array(ydir, dtype=np.int64),
+        np.array(ytox, dtype=np.float32),
+    )
 
 
 def train_gru(
-    X_train: np.ndarray,
-    y_drift_train: np.ndarray,
-    y_dir_train: np.ndarray,
-    y_tox_train: np.ndarray,
-    X_val: np.ndarray,
-    y_drift_val: np.ndarray,
+    train_df: pl.DataFrame,
+    val_df: pl.DataFrame,
     output_dir: str | Path,
     cfg: TrainConfig | None = None,
 ) -> dict[str, float]:
-    """Train AuctionGRU with train-only normalization and save checkpoint + normalizer."""
     cfg = cfg or TrainConfig()
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
 
-    # Fit normalizer on training set ONLY
-    mean = X_train.mean(axis=(0, 1), keepdims=True)
-    std = np.where(
-        X_train.std(axis=(0, 1), keepdims=True) < 1e-6, 1.0, X_train.std(axis=(0, 1), keepdims=True)
-    )
+    X_tr, y_tr_d, y_tr_dir, y_tr_tox = _to_sequences(train_df)
+    X_va, y_va_d, y_va_dir, y_va_tox = _to_sequences(val_df)
 
-    X_tr_n = ((X_train - mean) / std).astype(np.float32)
-    X_va_n = ((X_val - mean) / std).astype(np.float32)
+    # Train-only normalization
+    mean = X_tr.mean(axis=(0, 1), keepdims=True)
+    std = np.maximum(X_tr.std(axis=(0, 1), keepdims=True), 1e-6)
+    X_tr = (X_tr - mean) / std
+    X_va = (X_va - mean) / std
 
     model = AuctionGRU(
-        input_dim=X_train.shape[-1],
+        input_dim=len(FEATURE_NAMES),
         hidden_size=cfg.hidden_size,
         num_layers=cfg.num_layers,
         dropout=cfg.dropout,
@@ -62,54 +76,62 @@ def train_gru(
     ce = nn.CrossEntropyLoss()
     bce = nn.BCEWithLogitsLoss()
 
-    # Map direction {-1, 0, +1} -> {0, 1, 2}
-    y_dir_idx = np.clip(y_dir_train + 1, 0, 2).astype(np.int64)
+    tr_loader = DataLoader(
+        TensorDataset(
+            torch.from_numpy(X_tr),
+            torch.from_numpy(y_tr_d),
+            torch.from_numpy(y_tr_dir),
+            torch.from_numpy(y_tr_tox),
+        ),
+        batch_size=cfg.batch_size,
+        shuffle=True,
+    )
 
     best_val_loss = float("inf")
-    patience_left = cfg.early_stop_patience
+    patience = 0
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
     for _epoch in range(cfg.epochs):
         model.train()
-        opt.zero_grad()
-        xb = torch.from_numpy(X_tr_n)
-        drift_p, dir_p, tox_p = model(xb)
-        loss = (
-            huber(drift_p, torch.from_numpy(y_drift_train.astype(np.float32)))
-            + 0.5 * ce(dir_p, torch.from_numpy(y_dir_idx))
-            + 0.5 * bce(tox_p, torch.from_numpy(y_tox_train.astype(np.float32)))
-        )
-        loss.backward()
-        nn.utils.clip_grad_norm_(model.parameters(), cfg.gradient_clip)
-        opt.step()
+        for bx, bd, bdir, btox in tr_loader:
+            opt.zero_grad()
+            pd, pdir, ptox = model(bx)
+            loss = huber(pd, bd) + ce(pdir, bdir) + bce(ptox, btox)
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), cfg.gradient_clip)
+            opt.step()
 
         model.eval()
         with torch.no_grad():
-            vd, _, _ = model(torch.from_numpy(X_va_n))
-            val_loss = float(huber(vd, torch.from_numpy(y_drift_val.astype(np.float32))).item())
-
+            vd, vdir, vtox = model(torch.from_numpy(X_va))
+            val_loss = float(
+                huber(vd, torch.from_numpy(y_va_d))
+                + ce(vdir, torch.from_numpy(y_va_dir))
+                + bce(vtox, torch.from_numpy(y_va_tox))
+            )
         if val_loss < best_val_loss:
             best_val_loss = val_loss
-            patience_left = cfg.early_stop_patience
+            patience = 0
             torch.save(model.state_dict(), out_path / "model.pt")
         else:
-            patience_left -= 1
-            if patience_left <= 0:
+            patience += 1
+            if patience >= cfg.early_stop_patience:
                 break
 
-    np.savez(out_path / "normalizer.npz", mean=mean, std=std)
-    (out_path / "metadata.json").write_text(
-        json.dumps(
+    np.savez(out_path / "normalizer.npz", mean=mean.squeeze(), std=std.squeeze())
+    with open(out_path / "metadata.json", "w", encoding="utf-8") as f:
+        json.dump(
             {
                 "model_id": "auctionlab_gru_v1",
                 "feature_version": FEATURE_VERSION,
-                "input_dim": int(X_train.shape[-1]),
+                "input_dim": len(FEATURE_NAMES),
                 "hidden_size": cfg.hidden_size,
                 "num_layers": cfg.num_layers,
-                "best_val_huber": best_val_loss,
+                "best_val_loss": best_val_loss,
             },
+            f,
             indent=2,
         )
-    )
-    return {"best_val_huber": best_val_loss}
+
+    return {"best_val_loss": best_val_loss}
