@@ -1,0 +1,20 @@
+{
+  "name": "three_stage_partial_fills",
+  "previous_close_ticks": 1000,
+  "lower_band_ticks": 900,
+  "upper_band_ticks": 1100,
+  "orders": [
+    {"id": 1, "side": "BUY", "type": "MARKET", "price_ticks": 0, "qty": 50},
+    {"id": 2, "side": "SELL", "type": "MARKET", "price_ticks": 0, "qty": 30},
+    {"id": 3, "side": "SELL", "type": "LIMIT", "price_ticks": 1000, "qty": 40},
+    {"id": 4, "side": "BUY", "type": "LIMIT", "price_ticks": 1020, "qty": 50}
+  ],
+  "expected": {
+    "price_ticks": 1000,
+    "stage1_qty": 30,
+    "stage2_qty": 20,
+    "stage3_qty": 20,
+    "total_traded_qty": 70,
+    "transferred_count": 1
+  }
+}

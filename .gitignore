@@ -41,6 +41,7 @@ data/models/*
 data/experiments/*
 !data/experiments/.gitkeep
 mlruns/
+mlflow.db
 
 # IDE & OS
 .vscode/

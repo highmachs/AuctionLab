@@ -1,0 +1,16 @@
+{
+  "name": "market_only_both_sides",
+  "previous_close_ticks": 2500,
+  "lower_band_ticks": 2250,
+  "upper_band_ticks": 2750,
+  "orders": [
+    {"id": 1, "side": "BUY", "type": "MARKET", "price_ticks": 0, "qty": 150},
+    {"id": 2, "side": "SELL", "type": "MARKET", "price_ticks": 0, "qty": 100}
+  ],
+  "expected": {
+    "price_discovered": true,
+    "price_ticks": 2500,
+    "executable_quantity": 100,
+    "abs_imbalance": 50
+  }
+}

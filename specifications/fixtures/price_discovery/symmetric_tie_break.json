@@ -1,0 +1,18 @@
+{
+  "name": "symmetric_tie_break_closest_to_ref",
+  "previous_close_ticks": 1000,
+  "lower_band_ticks": 900,
+  "upper_band_ticks": 1100,
+  "orders": [
+    {"id": 1, "side": "BUY", "type": "LIMIT", "price_ticks": 1020, "qty": 100},
+    {"id": 2, "side": "BUY", "type": "LIMIT", "price_ticks": 1000, "qty": 100},
+    {"id": 3, "side": "SELL", "type": "LIMIT", "price_ticks": 990, "qty": 100},
+    {"id": 4, "side": "SELL", "type": "LIMIT", "price_ticks": 1010, "qty": 100}
+  ],
+  "expected": {
+    "price_discovered": true,
+    "price_ticks": 1000,
+    "executable_quantity": 100,
+    "abs_imbalance": 100
+  }
+}
