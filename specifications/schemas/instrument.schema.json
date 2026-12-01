@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AuctionLab Instrument",
+  "type": "object",
+  "required": ["id", "symbol", "segment", "instrument_type", "tick_size", "lot_size", "previous_close", "lower_price_band", "upper_price_band"],
+  "properties": {
+    "id": { "type": "integer", "minimum": 1 },
+    "symbol": { "type": "string", "minLength": 1 },
+    "segment": { "enum": ["EQUITY", "EQUITY_DERIVATIVES"] },
+    "instrument_type": { "enum": ["EQUITY", "INDEX_FUTURE", "STOCK_FUTURE"] },
+    "tick_size": { "type": "number", "exclusiveMinimum": 0 },
+    "lot_size": { "type": "integer", "minimum": 1 }
+  }
+}

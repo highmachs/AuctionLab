@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AuctionLab Simulation Config",
+  "type": "object",
+  "required": ["simulation"],
+  "properties": {
+    "simulation": {
+      "type": "object",
+      "required": ["name", "seed", "timezone", "session_date", "ruleset", "instruments"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "seed": { "type": "integer", "minimum": 0 },
+        "timezone": { "type": "string" },
+        "session_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+      }
+    }
+  }
+}
