@@ -123,9 +123,14 @@ if(AUCTIONLAB_BUILD_BENCHMARKS)
   file(GLOB_RECURSE AUCTIONLAB_BENCH_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/*.cpp"
   )
+  list(FILTER AUCTIONLAB_BENCH_SOURCES EXCLUDE REGEX "bench_latency\\.cpp$")
   if(AUCTIONLAB_BENCH_SOURCES)
     add_executable(auctionlab_benchmarks ${AUCTIONLAB_BENCH_SOURCES})
     target_link_libraries(auctionlab_benchmarks PRIVATE auctionlab_core benchmark::benchmark_main)
+  endif()
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/engine/bench_latency.cpp")
+    add_executable(auctionlab_latency "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/engine/bench_latency.cpp")
+    target_link_libraries(auctionlab_latency PRIVATE auctionlab_core)
   endif()
 endif()
 
