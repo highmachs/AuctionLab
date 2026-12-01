@@ -22,7 +22,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_POLICY_VERSION_MINIMUM": "3.5",
-        "AUCTIONLAB_BUILD_PYTHON": "OFF"
+        "AUCTIONLAB_BUILD_PYTHON": "ON"
       }
     }
   ],
