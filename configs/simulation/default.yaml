@@ -1,0 +1,40 @@
+simulation:
+  name: reliance_preopen_test
+  seed: 20261130
+  timezone: Asia/Kolkata
+  session_date: "2026-11-30"
+  ruleset:
+    id: nse_equity_preopen
+    version: 1.0.0
+  random_closure:
+    enabled: true
+    fixed_time: null
+    earliest: "09:08:00"
+    latest: "09:10:00"
+  engine:
+    event_queue_capacity: 1000000
+    record_event_journal: true
+    record_book_snapshots: true
+    snapshot_interval_events: 1000
+  instruments:
+    - id: 1001
+      symbol: RELIANCE
+      segment: EQUITY
+      instrument_type: EQUITY
+      tick_size: 0.05
+      lot_size: 1
+      previous_close: 1500.00
+      adjusted_base_price: 1500.00
+      lower_price_band: 1350.00
+      upper_price_band: 1650.00
+      preopen_eligible: true
+  data_generator:
+    enabled: true
+    mode: synthetic
+    order_count: 10000
+    arrival_distribution: poisson
+    market_order_ratio: 0.15
+    buy_order_ratio: 0.50
+    price_distribution: normal_reference
+    cancellation_ratio: 0.10
+    modification_ratio: 0.10

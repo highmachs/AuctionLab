@@ -103,7 +103,7 @@ if(AUCTIONLAB_BUILD_TESTS)
     add_executable(auctionlab_tests ${AUCTIONLAB_TEST_SOURCES})
     target_link_libraries(auctionlab_tests PRIVATE auctionlab_core Catch2::Catch2WithMain)
     include(Catch)
-    catch_discover_tests(auctionlab_tests)
+    catch_discover_tests(auctionlab_tests WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   endif()
 endif()
 

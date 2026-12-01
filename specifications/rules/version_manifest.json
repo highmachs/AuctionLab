@@ -1,0 +1,16 @@
+{
+  "rulesets": [
+    {
+      "id": "nse_equity_preopen",
+      "version": "1.0.0",
+      "file": "nse_equity_preopen_v1.yaml",
+      "segment": "EQUITY"
+    },
+    {
+      "id": "nse_equity_derivatives_preopen",
+      "version": "1.0.0",
+      "file": "nse_equity_derivatives_preopen_v1.yaml",
+      "segment": "EQUITY_DERIVATIVES"
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+rule_id: nse_equity_preopen
+version: 1.0.0
+exchange: NSE
+segment: EQUITY
+instrument_categories:
+  - EQUITY
+effective_date: "2024-01-01"
+timezone: Asia/Kolkata
+source_url: https://www.nseindia.com/static/products-services/equity-market-pre-open
+verification_date: "2026-11-30"
+
+schedule:
+  phase_1_start: "09:00:00"
+  phase_1_end: "09:05:00"
+  phase_2_start: "09:05:00"
+  random_closure_earliest: "09:08:00"
+  random_closure_latest: "09:10:00"
+  matching_end: "09:12:00"
+  buffer_end: "09:15:00"
+
+eligible_orders:
+  market: true
+  limit: true
+  stop_loss: false
+  ioc: false
+  disclosed_quantity: false
+
+phase_rules:
+  phase_1_allow_market_submit: true
+  phase_1_allow_market_modify_cancel: true
+  phase_2_allow_market_submit: false
+  phase_2_allow_market_modify_cancel: false
+  lock_market_orders_at_phase_2: true
+  qty_reduction_retains_priority: true
+
+matching:
+  three_stage: true
+  price_discovery_independent: true
+  fallback_to_previous_close_on_no_discovery: true

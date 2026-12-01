@@ -1,0 +1,16 @@
+generator:
+  mode: reference_centered
+  seed: 20261130
+  order_count: 10000
+  participant_count: 200
+  market_order_ratio: 0.15
+  buy_order_ratio: 0.50
+  cancellation_ratio: 0.10
+  modification_ratio: 0.10
+  arrival_distribution: poisson
+  price_distribution: normal_reference
+  price_std_ticks: 20.0
+  min_lot_multiplier: 1
+  max_lot_multiplier: 20
+  imbalance_bias: 0.0
+  volatility_regime: normal
