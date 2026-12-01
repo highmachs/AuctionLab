@@ -1,0 +1,97 @@
+#pragma once
+
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
+#include "auctionlab/book/order_book.hpp"
+#include "auctionlab/core/config.hpp"
+#include "auctionlab/core/types.hpp"
+#include "auctionlab/events/event.hpp"
+#include "auctionlab/matching/matcher.hpp"
+#include "auctionlab/price_discovery/equilibrium.hpp"
+#include "auctionlab/replay/journal.hpp"
+#include "auctionlab/state_machine/session_state_machine.hpp"
+#include "auctionlab/transfer/transfer_engine.hpp"
+
+namespace auctionlab {
+
+struct IndicativeSnapshot {
+    TimestampNs timestamp_ns{0};
+    SequenceNumber sequence{0};
+    EquilibriumResult equilibrium;
+};
+
+struct SimulationMetrics {
+    size_t total_events{0};
+    size_t accepted_events{0};
+    size_t rejected_events{0};
+    size_t orders_submitted{0};
+    size_t orders_modified{0};
+    size_t orders_cancelled{0};
+    size_t market_orders_locked{0};
+    size_t trade_count{0};
+    Quantity total_traded_qty{0};
+    Quantity stage1_qty{0};
+    Quantity stage2_qty{0};
+    Quantity stage3_qty{0};
+    size_t transferred_count{0};
+    size_t market_conversion_count{0};
+    double duration_ms{0.0};
+    double events_per_sec{0.0};
+
+    nlohmann::json to_json() const {
+        return nlohmann::json{
+            {"total_events", total_events},
+            {"accepted_events", accepted_events},
+            {"rejected_events", rejected_events},
+            {"orders_submitted", orders_submitted},
+            {"orders_modified", orders_modified},
+            {"orders_cancelled", orders_cancelled},
+            {"market_orders_locked", market_orders_locked},
+            {"trade_count", trade_count},
+            {"total_traded_qty", total_traded_qty},
+            {"stage1_qty", stage1_qty},
+            {"stage2_qty", stage2_qty},
+            {"stage3_qty", stage3_qty},
+            {"transferred_count", transferred_count},
+            {"market_conversion_count", market_conversion_count},
+            {"duration_ms", duration_ms},
+            {"events_per_sec", events_per_sec}
+        };
+    }
+};
+
+struct SimulationResult {
+    EquilibriumResult equilibrium;
+    MatchResult match_result;
+    TransferResult transfer_result;
+    SimulationMetrics metrics;
+    std::vector<IndicativeSnapshot> indicative_snapshots;
+    std::string state_hash;
+};
+
+class SimulationEngine {
+public:
+    SimulationEngine(SimulationConfig config, RulesetConfig ruleset);
+
+    SimulationResult run(const std::vector<EventEnvelope>& input_events);
+    SimulationResult run_synthetic();
+
+    void export_artifacts(const std::string& output_dir, const SimulationResult& result) const;
+    const Journal& journal() const noexcept { return journal_; }
+
+private:
+    ErrorCode process_event(const EventEnvelope& ev,
+                            SessionStateMachine& sm,
+                            OrderBook& book,
+                            const Instrument& inst);
+    std::string compute_state_hash(const SessionStateMachine& sm,
+                                   const OrderBook& book,
+                                   const SimulationResult& res) const;
+
+    SimulationConfig config_;
+    RulesetConfig ruleset_;
+    Journal journal_;
+};
+
+}  // namespace auctionlab
