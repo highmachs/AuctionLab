@@ -11,7 +11,7 @@ import numpy as np
 import polars as pl
 import yaml
 from auctionlab.data.nse_adapter import parse_nse_derivatives_l2, parse_nse_spot_l2_snapshot
-from auctionlab.datasets.builder import generate_synthetic_ml_dataset
+from auctionlab.datasets.builder import generate_synthetic_ml_dataset, regime_holdout_split
 from auctionlab.engine import Simulation
 from auctionlab.evaluation.metrics import (
     evaluate_by_regime,
@@ -117,6 +117,9 @@ def test_tcn_training_and_prediction(tmp_path: Path) -> None:
         "clustered_flow",
         "cancellation_heavy",
     }
+    tr_r, va_r, te_r = regime_holdout_split(df, held_out_regime="clustered_flow")
+    assert set(te_r["regime"].unique().to_list()) == {"clustered_flow"}
+    assert "clustered_flow" not in set(tr_r["regime"].unique().to_list())
 
     tcn_dir = tmp_path / "tcn_v1"
     stats = train_tcn(df, df, tcn_dir, TrainConfig(epochs=2, batch_size=4))

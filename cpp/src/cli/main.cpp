@@ -55,9 +55,11 @@ int main(int argc, char** argv) {
     // simulate
     std::string sim_config_path;
     std::string sim_output_dir;
+    bool sim_no_parquet = false;
     auto* cmd_sim = app.add_subcommand("simulate", "Run a pre-open auction simulation");
     cmd_sim->add_option("-c,--config", sim_config_path, "Simulation YAML config")->required();
     cmd_sim->add_option("-o,--output", sim_output_dir, "Output directory")->required();
+    cmd_sim->add_flag("--no-parquet", sim_no_parquet, "Skip Python Parquet export");
 
     // generate
     std::string gen_config_path = "configs/simulation/default.yaml";
@@ -102,6 +104,16 @@ int main(int argc, char** argv) {
     cmd_bench->add_option("--orders", bench_orders, "Number of orders");
     cmd_bench->add_option("--seed", bench_seed, "PRNG seed");
 
+    // Python ML subcommands forwarded to auctionlab-py (PRD Section 19 unified CLI)
+    auto* cmd_dataset = app.add_subcommand("dataset", "Build ML dataset (forwards to auctionlab-py)");
+    cmd_dataset->allow_extras();
+    auto* cmd_train = app.add_subcommand("train", "Train ML model (forwards to auctionlab-py)");
+    cmd_train->allow_extras();
+    auto* cmd_evaluate = app.add_subcommand("evaluate", "Evaluate ML model (forwards to auctionlab-py)");
+    cmd_evaluate->allow_extras();
+    auto* cmd_predict = app.add_subcommand("predict", "Run ML inference (forwards to auctionlab-py)");
+    cmd_predict->allow_extras();
+
     try {
         app.parse(argc, argv);
     } catch (const CLI::ParseError& e) {
@@ -115,6 +127,17 @@ int main(int argc, char** argv) {
             SimulationEngine engine(sim_cfg, ruleset);
             auto res = engine.run_synthetic();
             engine.export_artifacts(sim_output_dir, res);
+            if (res.failed) {
+                std::cerr << "Simulation failed at sequence " << res.last_sequence << ": " << res.failure_message << "\n";
+                return 1;
+            }
+            if (!sim_no_parquet) {
+                std::string pq_cmd = "uv run python -m auctionlab.data.artifact_exporter --sim-dir \"" + sim_output_dir + "\"";
+                int pq_rc = std::system(pq_cmd.c_str());
+                if (pq_rc != 0) {
+                    std::cerr << "Warning: Parquet export exited with code " << pq_rc << "\n";
+                }
+            }
             std::cout << nlohmann::json{
                              {"status", "ok"},
                              {"output_dir", sim_output_dir},
@@ -305,6 +328,19 @@ int main(int argc, char** argv) {
             return 7;
         }
     }
+
+    auto forward_to_python = [](const std::string& subcmd, const std::vector<std::string>& extras) -> int {
+        std::string cmd = "uv run auctionlab-py " + subcmd;
+        for (const auto& arg : extras) {
+            cmd += " \"" + arg + "\"";
+        }
+        int rc = std::system(cmd.c_str());
+        return rc == 0 ? 0 : 1;
+    };
+    if (cmd_dataset->parsed()) return forward_to_python("dataset", cmd_dataset->remaining());
+    if (cmd_train->parsed()) return forward_to_python("train", cmd_train->remaining());
+    if (cmd_evaluate->parsed()) return forward_to_python("evaluate", cmd_evaluate->remaining());
+    if (cmd_predict->parsed()) return forward_to_python("predict", cmd_predict->remaining());
 
     return 0;
 }

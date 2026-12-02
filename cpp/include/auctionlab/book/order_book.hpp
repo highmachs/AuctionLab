@@ -33,7 +33,7 @@ public:
     explicit OrderBook(InstrumentId instrument_id, size_t initial_capacity = 65536)
         : instrument_id_(instrument_id),
           pool_(std::make_unique<OrderPool>(initial_capacity)),
-          order_index_(initial_capacity * 2),
+          order_index_(initial_capacity + (initial_capacity / 2)),
           market_buys_(pool_.get()),
           market_sells_(pool_.get()) {}
 

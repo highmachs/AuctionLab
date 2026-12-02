@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.preprocessing import StandardScaler
 
@@ -62,3 +63,20 @@ class LogisticDirectionBaseline:
     def predict_proba(self, X: np.ndarray) -> np.ndarray:
         Xs = self.scaler.transform(X)
         return self.model.predict_proba(Xs)
+
+
+class GradientBoostingDriftBaseline:
+    """Histogram gradient-boosting baseline with train-only StandardScaler."""
+
+    def __init__(self, random_state: int = 42) -> None:
+        self.scaler = StandardScaler()
+        self.model = HistGradientBoostingRegressor(max_iter=100, random_state=random_state)
+
+    def fit(self, X: np.ndarray, y_ticks: np.ndarray) -> GradientBoostingDriftBaseline:
+        Xs = self.scaler.fit_transform(X)
+        self.model.fit(Xs, y_ticks)
+        return self
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        Xs = self.scaler.transform(X)
+        return self.model.predict(Xs).astype(np.float32)

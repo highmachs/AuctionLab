@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-FEATURE_VERSION = "1.0.0"
+FEATURE_VERSION = "1.1.0"
 
 FEATURE_NAMES = [
     "elapsed_seconds",
@@ -26,6 +26,13 @@ FEATURE_NAMES = [
     "buy_to_sell_ratio",
     "upper_band_distance_ticks",
     "lower_band_distance_ticks",
+    "arrival_rate",
+    "cancellation_rate",
+    "modification_rate",
+    "recent_drift_ticks",
+    "rolling_indicative_vol",
+    "order_flow_acceleration",
+    "segment_code",
 ]
 
 
@@ -43,6 +50,13 @@ class SnapshotInput:
     limit_sell_qty: int
     upper_band_ticks: int
     lower_band_ticks: int
+    arrival_rate: float = 0.0
+    cancellation_rate: float = 0.0
+    modification_rate: float = 0.0
+    recent_drift_ticks: float = 0.0
+    rolling_indicative_vol: float = 0.0
+    order_flow_acceleration: float = 0.0
+    segment_code: float = 0.0
 
 
 def extract_features(snap: SnapshotInput) -> np.ndarray:
@@ -86,6 +100,13 @@ def extract_features(snap: SnapshotInput) -> np.ndarray:
             tot_buy / tot_sell,
             float(snap.upper_band_ticks - snap.indicative_price_ticks),
             float(snap.indicative_price_ticks - snap.lower_band_ticks),
+            float(snap.arrival_rate),
+            float(snap.cancellation_rate),
+            float(snap.modification_rate),
+            float(snap.recent_drift_ticks),
+            float(snap.rolling_indicative_vol),
+            float(snap.order_flow_acceleration),
+            float(snap.segment_code),
         ],
         dtype=np.float32,
     )

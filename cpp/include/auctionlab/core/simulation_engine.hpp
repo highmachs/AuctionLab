@@ -90,6 +90,11 @@ struct SimulationResult {
     std::vector<Order> orders_initial;
     std::vector<Order> orders_final;
     std::string state_hash;
+    bool failed{false};
+    SequenceNumber last_sequence{0};
+    ErrorCode failure_code{ErrorCode::OK};
+    std::string failure_component;
+    std::string failure_message;
 };
 
 class SimulationEngine {
@@ -114,8 +119,8 @@ private:
 
     ErrorCode process_event(const EventEnvelope& ev,
                             SessionStateMachine& sm,
-                            std::unordered_map<InstrumentId, OrderBook>& books,
-                            const std::unordered_map<InstrumentId, Instrument>& instruments);
+                            OrderBook& book,
+                            const Instrument& inst);
 
     std::string compute_state_hash(const SessionStateMachine& sm,
                                    const std::vector<InstrumentId>& sorted_ids,

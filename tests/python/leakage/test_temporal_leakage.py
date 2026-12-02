@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from auctionlab.features.extractor import SnapshotInput, extract_features
+from auctionlab.features.extractor import FEATURE_NAMES, SnapshotInput, extract_features
 
 
 def test_rejects_post_cutoff_observation() -> None:
@@ -43,4 +43,4 @@ def test_cutoff_features_invariant_to_future_changes() -> None:
     )
     feat_a = extract_features(snap_a)
     assert np.all(np.isfinite(feat_a))
-    assert feat_a.shape == (17,)
+    assert feat_a.shape == (len(FEATURE_NAMES),)

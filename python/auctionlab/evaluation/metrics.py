@@ -9,9 +9,12 @@ from sklearn.metrics import (
     average_precision_score,
     balanced_accuracy_score,
     brier_score_loss,
+    confusion_matrix,
     f1_score,
     mean_absolute_error,
     median_absolute_error,
+    precision_score,
+    recall_score,
     roc_auc_score,
     root_mean_squared_error,
 )
@@ -26,12 +29,27 @@ def evaluate_regression(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, flo
     }
 
 
-def evaluate_classification(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
-    return {
+def evaluate_classification(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    y_prob: np.ndarray | None = None,
+) -> dict[str, object]:
+    out: dict[str, object] = {
         "accuracy": float(accuracy_score(y_true, y_pred)),
         "balanced_accuracy": float(balanced_accuracy_score(y_true, y_pred)),
+        "precision_macro": float(precision_score(y_true, y_pred, average="macro", zero_division=0)),
+        "recall_macro": float(recall_score(y_true, y_pred, average="macro", zero_division=0)),
         "f1_macro": float(f1_score(y_true, y_pred, average="macro", zero_division=0)),
+        "confusion_matrix": confusion_matrix(y_true, y_pred, labels=[-1, 0, 1]).tolist(),
     }
+    if y_prob is not None and len(np.unique(y_true)) > 1:
+        try:
+            out["roc_auc_ovr"] = float(
+                roc_auc_score(y_true, y_prob, multi_class="ovr", labels=[-1, 0, 1])
+            )
+        except ValueError:
+            out["roc_auc_ovr"] = 0.5
+    return out
 
 
 def reliability_curve(

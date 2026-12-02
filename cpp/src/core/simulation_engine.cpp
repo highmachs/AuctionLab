@@ -111,7 +111,13 @@ CheckpointState SimulationEngine::create_checkpoint(const std::vector<EventEnvel
         } else {
             cp.last_timestamp_ns = ev.timestamp_ns;
             cp.last_sequence = ev.sequence;
-            err = process_event(ev, sm, books, instruments);
+            auto iit = instruments.find(ev.instrument_id);
+            auto bit = books.find(ev.instrument_id);
+            if (iit == instruments.end() || bit == books.end()) {
+                err = ErrorCode::INVALID_INSTRUMENT;
+            } else {
+                err = process_event(ev, sm, bit->second, iit->second);
+            }
         }
 
         if (err == ErrorCode::OK) {
@@ -166,7 +172,7 @@ SimulationResult SimulationEngine::run_internal(const std::vector<EventEnvelope>
     std::unordered_map<InstrumentId, OrderBook> books;
     std::vector<InstrumentId> sorted_ids;
 
-    const size_t pool_cap = std::max<size_t>(1024, events.size() + 64);
+    const size_t pool_cap = std::max<size_t>(1024, (events.size() * 4) / 5 + 64);
     for (const auto& inst : config_.instruments) {
         instruments.emplace(inst.id, inst);
         books.try_emplace(inst.id, inst.id, pool_cap);
@@ -183,117 +189,154 @@ SimulationResult SimulationEngine::run_internal(const std::vector<EventEnvelope>
     TimestampNs last_ts = -1;
     SequenceNumber last_seq = 0;
 
-    if (checkpoint != nullptr) {
-        // Restore state machine phase along valid transitions
-        if (checkpoint->phase >= SessionPhase::PHASE_1_MARKET_AND_LIMIT) {
-            sm.transition_to(SessionPhase::PHASE_1_MARKET_AND_LIMIT);
-        }
-        if (checkpoint->phase >= SessionPhase::PHASE_2_LIMIT_ONLY) {
-            sm.transition_to(SessionPhase::PHASE_2_LIMIT_ONLY);
-        }
-        if (checkpoint->phase >= SessionPhase::ORDER_ENTRY_RANDOMLY_CLOSED) {
-            sm.transition_to(SessionPhase::ORDER_ENTRY_RANDOMLY_CLOSED);
-        }
-        last_ts = checkpoint->last_timestamp_ns;
-        last_seq = checkpoint->last_sequence;
-        res.metrics.total_events = checkpoint->total_events;
-        res.metrics.accepted_events = checkpoint->accepted_events;
-        res.metrics.rejected_events = checkpoint->rejected_events;
-        res.metrics.orders_submitted = checkpoint->orders_submitted;
-        res.metrics.orders_modified = checkpoint->orders_modified;
-        res.metrics.orders_cancelled = checkpoint->orders_cancelled;
-        res.metrics.market_orders_locked = checkpoint->market_orders_locked;
-
-        for (const auto& [inst_id, orders] : checkpoint->books) {
-            auto book_it = books.find(inst_id);
-            if (book_it != books.end()) {
-                for (const auto& ord : orders) {
-                    book_it->second.restore_order(ord);
-                }
+    try {
+        if (checkpoint != nullptr) {
+            // Restore state machine phase along valid transitions
+            if (checkpoint->phase >= SessionPhase::PHASE_1_MARKET_AND_LIMIT) {
+                sm.transition_to(SessionPhase::PHASE_1_MARKET_AND_LIMIT);
             }
-        }
-    } else {
-        sm.transition_to(SessionPhase::PHASE_1_MARKET_AND_LIMIT);
-        logger->info("phase_change phase={} timestamp_ns={} market_orders_locked=0",
-                     to_string(sm.current_phase()), sm.phase_1_start_ns());
-    }
-
-    for (const auto& ev : events) {
-        ++res.metrics.total_events;
-
-        // Advance phase based on event timestamp
-        if (sm.current_phase() == SessionPhase::PHASE_1_MARKET_AND_LIMIT &&
-            ev.timestamp_ns >= sm.phase_2_start_ns()) {
-            sm.transition_to(SessionPhase::PHASE_2_LIMIT_ONLY);
-            size_t newly_locked = 0;
-            for (InstrumentId id : sorted_ids) {
-                newly_locked += books.at(id).lock_market_orders();
+            if (checkpoint->phase >= SessionPhase::PHASE_2_LIMIT_ONLY) {
+                sm.transition_to(SessionPhase::PHASE_2_LIMIT_ONLY);
             }
-            res.metrics.market_orders_locked += newly_locked;
-            logger->info("phase_change phase={} timestamp_ns={} market_orders_locked={}",
-                         to_string(sm.current_phase()), ev.timestamp_ns, newly_locked);
-        }
-        if (sm.current_phase() == SessionPhase::PHASE_2_LIMIT_ONLY &&
-            ev.timestamp_ns >= sm.random_closure_ns()) {
-            sm.transition_to(SessionPhase::ORDER_ENTRY_RANDOMLY_CLOSED);
-            logger->info("phase_change phase={} timestamp_ns={} market_orders_locked={}",
-                         to_string(sm.current_phase()), ev.timestamp_ns, res.metrics.market_orders_locked);
-        }
+            if (checkpoint->phase >= SessionPhase::ORDER_ENTRY_RANDOMLY_CLOSED) {
+                sm.transition_to(SessionPhase::ORDER_ENTRY_RANDOMLY_CLOSED);
+            }
+            last_ts = checkpoint->last_timestamp_ns;
+            last_seq = checkpoint->last_sequence;
+            res.metrics.total_events = checkpoint->total_events;
+            res.metrics.accepted_events = checkpoint->accepted_events;
+            res.metrics.rejected_events = checkpoint->rejected_events;
+            res.metrics.orders_submitted = checkpoint->orders_submitted;
+            res.metrics.orders_modified = checkpoint->orders_modified;
+            res.metrics.orders_cancelled = checkpoint->orders_cancelled;
+            res.metrics.market_orders_locked = checkpoint->market_orders_locked;
 
-        ErrorCode err = ErrorCode::OK;
-        if (ev.timestamp_ns < last_ts) {
-            err = ErrorCode::INVALID_TIMESTAMP;
-        } else if (ev.timestamp_ns == last_ts && ev.sequence <= last_seq) {
-            err = ErrorCode::INVALID_SEQUENCE;
-        } else {
-            last_ts = ev.timestamp_ns;
-            last_seq = ev.sequence;
-            err = process_event(ev, sm, books, instruments);
-        }
-
-        logger->trace("event id={} seq={} ts={} inst={} outcome={}",
-                      ev.event_id, ev.sequence, ev.timestamp_ns, ev.instrument_id, to_string(err));
-
-        EventEnvelope logged = ev;
-        logged.accepted = (err == ErrorCode::OK);
-        logged.error_code = err;
-        if (err == ErrorCode::OK) {
-            ++res.metrics.accepted_events;
-            if (ev.type == EventType::ORDER_SUBMIT) {
-                ++res.metrics.orders_submitted;
-                if (config_.engine.record_event_journal) {
-                    const Order* inserted = books.at(ev.instrument_id).find_order(
-                        ev.payload.value("order_id", OrderId{0}));
-                    if (inserted) {
-                        res.orders_initial.push_back(*inserted);
+            for (const auto& [inst_id, orders] : checkpoint->books) {
+                auto book_it = books.find(inst_id);
+                if (book_it != books.end()) {
+                    for (const auto& ord : orders) {
+                        book_it->second.restore_order(ord);
                     }
                 }
-            } else if (ev.type == EventType::ORDER_MODIFY) {
-                ++res.metrics.orders_modified;
-            } else if (ev.type == EventType::ORDER_CANCEL) {
-                ++res.metrics.orders_cancelled;
             }
         } else {
-            ++res.metrics.rejected_events;
-            logged.message = std::string(to_string(err));
+            sm.transition_to(SessionPhase::PHASE_1_MARKET_AND_LIMIT);
+            logger->info("phase_change phase={} timestamp_ns={} market_orders_locked=0",
+                         to_string(sm.current_phase()), sm.phase_1_start_ns());
         }
 
-        if (config_.engine.record_event_journal) {
-            journal_.append(std::move(logged));
-        }
+        InstrumentId cached_inst_id = 0;
+        const Instrument* cached_inst = nullptr;
+        OrderBook* cached_book = nullptr;
+        const bool trace_enabled = logger->should_log(spdlog::level::trace);
 
-        if (config_.engine.record_book_snapshots &&
-            config_.engine.snapshot_interval_events > 0 &&
-            (res.metrics.total_events % config_.engine.snapshot_interval_events == 0)) {
-            for (InstrumentId id : sorted_ids) {
-                const auto& b = books.at(id);
-                const auto& inst = instruments.at(id);
-                res.indicative_snapshots.push_back(
-                    {ev.timestamp_ns, ev.sequence, id, EquilibriumCalculator::discover(b, inst)});
-                res.book_snapshots.push_back(
-                    {ev.timestamp_ns, ev.sequence, id, b.snapshot(10)});
+        for (const auto& ev : events) {
+            ++res.metrics.total_events;
+
+            // Advance phase based on event timestamp
+            if (sm.current_phase() == SessionPhase::PHASE_1_MARKET_AND_LIMIT &&
+                ev.timestamp_ns >= sm.phase_2_start_ns()) {
+                sm.transition_to(SessionPhase::PHASE_2_LIMIT_ONLY);
+                size_t newly_locked = 0;
+                for (InstrumentId id : sorted_ids) {
+                    newly_locked += books.at(id).lock_market_orders();
+                }
+                res.metrics.market_orders_locked += newly_locked;
+                logger->info("phase_change phase={} timestamp_ns={} market_orders_locked={}",
+                             to_string(sm.current_phase()), ev.timestamp_ns, newly_locked);
+            }
+            if (sm.current_phase() == SessionPhase::PHASE_2_LIMIT_ONLY &&
+                ev.timestamp_ns >= sm.random_closure_ns()) {
+                sm.transition_to(SessionPhase::ORDER_ENTRY_RANDOMLY_CLOSED);
+                logger->info("phase_change phase={} timestamp_ns={} market_orders_locked={}",
+                             to_string(sm.current_phase()), ev.timestamp_ns, res.metrics.market_orders_locked);
+            }
+
+            ErrorCode err = ErrorCode::OK;
+            if (ev.timestamp_ns < last_ts) {
+                err = ErrorCode::INVALID_TIMESTAMP;
+            } else if (ev.timestamp_ns == last_ts && ev.sequence <= last_seq) {
+                err = ErrorCode::INVALID_SEQUENCE;
+            } else {
+                last_ts = ev.timestamp_ns;
+                last_seq = ev.sequence;
+                if (ev.instrument_id != cached_inst_id || cached_inst == nullptr) {
+                    auto iit = instruments.find(ev.instrument_id);
+                    auto bit = books.find(ev.instrument_id);
+                    if (iit == instruments.end() || bit == books.end()) {
+                        cached_inst_id = 0;
+                        cached_inst = nullptr;
+                        cached_book = nullptr;
+                        err = ErrorCode::INVALID_INSTRUMENT;
+                    } else {
+                        cached_inst_id = ev.instrument_id;
+                        cached_inst = &iit->second;
+                        cached_book = &bit->second;
+                        err = process_event(ev, sm, *cached_book, *cached_inst);
+                    }
+                } else {
+                    err = process_event(ev, sm, *cached_book, *cached_inst);
+                }
+            }
+
+            if (trace_enabled) {
+                logger->trace("event id={} seq={} ts={} inst={} outcome={}",
+                              ev.event_id, ev.sequence, ev.timestamp_ns, ev.instrument_id, to_string(err));
+            }
+
+            if (err == ErrorCode::OK) {
+                ++res.metrics.accepted_events;
+                if (ev.type == EventType::ORDER_SUBMIT) {
+                    ++res.metrics.orders_submitted;
+                    if (config_.engine.record_event_journal && cached_book != nullptr) {
+                        const Order* inserted = cached_book->find_order(
+                            ev.payload.value("order_id", OrderId{0}));
+                        if (inserted) {
+                            res.orders_initial.push_back(*inserted);
+                        }
+                    }
+                } else if (ev.type == EventType::ORDER_MODIFY) {
+                    ++res.metrics.orders_modified;
+                } else if (ev.type == EventType::ORDER_CANCEL) {
+                    ++res.metrics.orders_cancelled;
+                }
+            } else {
+                ++res.metrics.rejected_events;
+            }
+
+            if (config_.engine.record_event_journal) {
+                EventEnvelope logged = ev;
+                logged.accepted = (err == ErrorCode::OK);
+                logged.error_code = err;
+                if (err != ErrorCode::OK) {
+                    logged.message = std::string(to_string(err));
+                }
+                journal_.append(std::move(logged));
+            }
+
+            if (config_.engine.record_book_snapshots &&
+                config_.engine.snapshot_interval_events > 0 &&
+                (res.metrics.total_events % config_.engine.snapshot_interval_events == 0)) {
+                for (InstrumentId id : sorted_ids) {
+                    const auto& b = books.at(id);
+                    const auto& inst = instruments.at(id);
+                    res.indicative_snapshots.push_back(
+                        {ev.timestamp_ns, ev.sequence, id, EquilibriumCalculator::discover(b, inst)});
+                    res.book_snapshots.push_back(
+                        {ev.timestamp_ns, ev.sequence, id, b.snapshot(10)});
+                }
             }
         }
+    } catch (const std::exception& ex) {
+        res.failed = true;
+        res.last_sequence = last_seq;
+        res.failure_code = ErrorCode::INVALID_EVENT;
+        res.failure_component = "SimulationEngine";
+        res.failure_message = ex.what();
+        logger->error("simulation_failed last_sequence={} error={}", last_seq, ex.what());
+        auto t1 = std::chrono::steady_clock::now();
+        res.metrics.duration_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        return res;
     }
 
     // Ensure we reach closure & matching
@@ -415,15 +458,11 @@ SimulationResult SimulationEngine::run_internal(const std::vector<EventEnvelope>
 ErrorCode SimulationEngine::process_event(
     const EventEnvelope& ev,
     SessionStateMachine& sm,
-    std::unordered_map<InstrumentId, OrderBook>& books,
-    const std::unordered_map<InstrumentId, Instrument>& instruments) {
-    auto inst_it = instruments.find(ev.instrument_id);
-    auto book_it = books.find(ev.instrument_id);
-    if (inst_it == instruments.end() || book_it == books.end()) {
+    OrderBook& book,
+    const Instrument& inst) {
+    if (ev.instrument_id != inst.id) {
         return ErrorCode::INVALID_INSTRUMENT;
     }
-    const Instrument& inst = inst_it->second;
-    OrderBook& book = book_it->second;
 
     if (ev.type == EventType::ORDER_SUBMIT) {
         auto otype = parse_order_type(ev.payload.value("order_type", ""));
@@ -540,8 +579,23 @@ void SimulationEngine::export_artifacts(const std::string& output_dir,
         {"engine_version", kEngineVersion},
         {"instrument_count", config_.instruments.size()},
         {"provenance", "SYNTHETIC"},
-        {"replayable", true}
+        {"replayable", !result.failed},
+        {"status", result.failed ? "failed" : "completed"}
     });
+
+    if (result.failed) {
+        write_json("error.json", {
+            {"status", "failed"},
+            {"last_sequence", result.last_sequence},
+            {"failure_code", std::string(to_string(result.failure_code))},
+            {"failure_component", result.failure_component},
+            {"failure_message", result.failure_message}
+        });
+        if (config_.engine.record_event_journal) {
+            journal_.write_jsonl((fs::path(output_dir) / "events.jsonl").string());
+        }
+        return;
+    }
 
     // Export ruleset.json
     write_json("ruleset.json", {
