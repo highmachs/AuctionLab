@@ -26,6 +26,7 @@ from auctionlab.evaluation.metrics import (
 from auctionlab.features.extractor import FEATURE_NAMES
 from auctionlab.inference.predictor import AuctionPredictor
 from auctionlab.models.baseline.baselines import LastObservedDriftBaseline
+from auctionlab.reports.visualizer import generate_auction_dashboard
 from auctionlab.training.trainer import TrainConfig, train_tcn
 
 
@@ -109,6 +110,9 @@ def test_parquet_artifact_export(tmp_path: Path) -> None:
 
     trades_df = pl.read_parquet(out_dir / "trades.parquet")
     assert len(trades_df) > 0
+
+    dash_html = generate_auction_dashboard(out_dir)
+    assert dash_html.exists()
 
 
 def test_tcn_training_and_prediction(tmp_path: Path) -> None:

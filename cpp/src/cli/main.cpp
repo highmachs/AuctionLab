@@ -90,6 +90,11 @@ int main(int argc, char** argv) {
     cmd_export->add_option("-f,--format", export_format, "Output format (parquet|json|csv)");
     cmd_export->add_option("-o,--output", export_output, "Output file path (optional)");
 
+    // explain
+    std::string explain_sim_dir;
+    auto* cmd_explain = app.add_subcommand("explain", "Print step-by-step equilibrium & matching audit trail");
+    cmd_explain->add_option("-s,--simulation", explain_sim_dir, "Simulation artifact directory")->required();
+
     // equilibrium
     std::string eq_input;
     std::string eq_config = "configs/simulation/default.yaml";
@@ -285,6 +290,42 @@ int main(int argc, char** argv) {
         } catch (const std::exception& e) {
             std::cerr << "Export error: " << e.what() << "\n";
             return 1;
+        }
+    }
+
+    if (cmd_explain->parsed()) {
+        try {
+            namespace fs = std::filesystem;
+            fs::path sim_dir(explain_sim_dir);
+            auto read_json = [&](const std::string& name) {
+                std::ifstream in(sim_dir / name);
+                if (!in.is_open()) throw std::runtime_error("Missing artifact: " + name);
+                nlohmann::json j;
+                in >> j;
+                return j;
+            };
+            auto eq = read_json("equilibrium.json");
+            auto metrics = read_json("metrics.json");
+            auto trades = read_json("trades.json");
+
+            std::cout << "=== AuctionLab Simulation Audit Trail ===\n";
+            std::cout << "Directory         : " << explain_sim_dir << "\n";
+            std::cout << "Price Discovered  : " << (eq.value("price_discovered", false) ? "YES" : "NO") << "\n";
+            std::cout << "Equilibrium Ticks : " << eq.value("price_ticks", int64_t{0}) << "\n";
+            std::cout << "Executable Qty    : " << eq.value("executable_quantity", int64_t{0}) << "\n";
+            std::cout << "Selection Reason  : " << eq.value("selection_reason", std::string{}) << "\n";
+            std::cout << "Matching Stages   : Stage1=" << metrics.value("stage1_qty", int64_t{0})
+                      << " | Stage2=" << metrics.value("stage2_qty", int64_t{0})
+                      << " | Stage3=" << metrics.value("stage3_qty", int64_t{0})
+                      << " (Total=" << metrics.value("total_traded_qty", int64_t{0})
+                      << ", Trades=" << trades.size() << ")\n";
+            std::cout << "Transferred       : " << metrics.value("transferred_count", size_t{0})
+                      << " orders (" << metrics.value("market_conversion_count", size_t{0})
+                      << " market->limit conversions)\n";
+            return 0;
+        } catch (const std::exception& e) {
+            std::cerr << "Explain error: " << e.what() << "\n";
+            return 3;
         }
     }
 

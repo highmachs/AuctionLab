@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -40,8 +41,10 @@ def main() -> None:
     tr_r, va_r, te_r = regime_holdout_split(df, held_out_regime="clustered_flow")
     nse_res = evaluate_on_nse_central_hub()
 
-    lake = Path(r"C:\MAINDOMAIN\PRODUCTS\FinanceProjects\NSE_Central_Hub\data_lake")
+    lake = Path(os.environ.get("NSE_DATA_LAKE_DIR", "data/raw/nse_data_lake"))
     preopen_fo = lake / "pre_open" / "2026-12-02" / "pre_open_FO.jsonl"
+    if not preopen_fo.exists():
+        preopen_fo = Path("data/raw/sample_preopen_fo.jsonl")
     iep_check = (
         verify_nse_preopen_equilibrium(preopen_fo, max_symbols=50)
         if preopen_fo.exists()

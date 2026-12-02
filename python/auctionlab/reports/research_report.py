@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -77,12 +78,14 @@ def _eval_sequence_predictor(
 
 
 def evaluate_on_nse_central_hub(
-    data_lake_dir: str | Path = r"C:\MAINDOMAIN\PRODUCTS\FinanceProjects\NSE_Central_Hub\data_lake",
+    data_lake_dir: str | Path | None = None,
     symbols: list[str] | None = None,
     work_dir: str | Path = "outputs/simulations/nse_calibrated_eval",
 ) -> dict[str, Any]:
     """Run calibrated C++ SimulationEngine on real NSE_Central_Hub symbols (PRD Section 18)."""
-    lake = Path(data_lake_dir)
+    lake = Path(
+        data_lake_dir or os.environ.get("NSE_DATA_LAKE_DIR", "data/raw/nse_data_lake")
+    )
     if not lake.exists():
         return {"available": False, "reason": f"Data lake not found: {lake}"}
 

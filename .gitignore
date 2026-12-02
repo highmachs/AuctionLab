@@ -30,6 +30,7 @@ outputs/*
 !outputs/.gitkeep
 data/raw/*
 !data/raw/.gitkeep
+!data/raw/sample_preopen_fo.jsonl
 data/processed/*
 !data/processed/.gitkeep
 data/synthetic/*
@@ -48,3 +49,6 @@ mlflow.db
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local PRD (kept locally, excluded from GitHub)
+AuctionLab_PRD.md

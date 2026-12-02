@@ -4,6 +4,28 @@
 #include "auctionlab/events/synthetic_generator.hpp"
 #include "auctionlab/state_machine/session_state_machine.hpp"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
+#endif
+
+namespace {
+
+double get_peak_rss_mb() {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS pmc{};
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+        return static_cast<double>(pmc.PeakWorkingSetSize) / (1024.0 * 1024.0);
+    }
+#endif
+    return 0.0;
+}
+
+}  // namespace
+
 using namespace auctionlab;
 
 static void BM_SyntheticSimulation10k(benchmark::State& state) {
@@ -37,6 +59,7 @@ static void BM_Replay1MEvents(benchmark::State& state) {
         benchmark::DoNotOptimize(res.state_hash);
     }
     state.SetItemsProcessed(static_cast<int64_t>(events.size()) * state.iterations());
+    state.counters["peak_rss_mb"] = get_peak_rss_mb();
 }
 
 BENCHMARK(BM_SyntheticSimulation10k)->Iterations(10);
