@@ -10,7 +10,11 @@ import jsonschema
 import numpy as np
 import polars as pl
 import yaml
-from auctionlab.data.nse_adapter import parse_nse_derivatives_l2, parse_nse_spot_l2_snapshot
+from auctionlab.data.nse_adapter import (
+    parse_nse_derivatives_l2,
+    parse_nse_spot_l2_snapshot,
+    verify_nse_preopen_equilibrium,
+)
 from auctionlab.datasets.builder import generate_synthetic_ml_dataset, regime_holdout_split
 from auctionlab.engine import Simulation
 from auctionlab.evaluation.metrics import (
@@ -180,3 +184,28 @@ def test_nse_l2_and_derivatives_parsers(tmp_path: Path) -> None:
     deriv_rows = parse_nse_derivatives_l2(deriv_gz)
     assert len(deriv_rows) == 1
     assert deriv_rows[0]["last_price"] == 52100.0
+
+    preopen_path = tmp_path / "pre_open_FO.jsonl"
+    preopen_rec = {
+        "data": {
+            "data": [
+                {
+                    "metadata": {"symbol": "RELIANCE", "previousClose": 1500.0, "iep": 1505.0},
+                    "detail": {
+                        "preOpenMarket": {
+                            "atoBuyQty": 0,
+                            "atoSellQty": 0,
+                            "preopen": [
+                                {"price": 1505.0, "buyQty": 500, "sellQty": 400},
+                                {"price": 1500.0, "buyQty": 300, "sellQty": 100},
+                            ],
+                        }
+                    },
+                }
+            ]
+        }
+    }
+    preopen_path.write_text(json.dumps(preopen_rec) + "\n", encoding="utf-8")
+    iep_res = verify_nse_preopen_equilibrium(preopen_path)
+    assert iep_res["checked"] == 1
+    assert iep_res["exact_iep_matches"] == 1

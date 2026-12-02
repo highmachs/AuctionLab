@@ -1,7 +1,9 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+#include "auctionlab/book/order_book.hpp"
 #include "auctionlab/core/config.hpp"
 #include "auctionlab/core/simulation_engine.hpp"
+#include "auctionlab/price_discovery/equilibrium.hpp"
 
 namespace py = pybind11;
 using namespace auctionlab;
@@ -133,5 +135,53 @@ PYBIND11_MODULE(_auctionlab_core, m) {
         SimulationEngine engine(std::move(sim_cfg), std::move(ruleset));
         py::gil_scoped_release release;
         return engine.run_synthetic();
+    });
+
+    m.def("discover_equilibrium_from_levels", [](PriceTicks previous_close_ticks,
+                                                 PriceTicks lower_band_ticks,
+                                                 PriceTicks upper_band_ticks,
+                                                 Quantity market_buy_qty,
+                                                 Quantity market_sell_qty,
+                                                 const std::vector<std::tuple<PriceTicks, Quantity, Quantity>>& levels) {
+        Instrument inst;
+        inst.id = 1001;
+        inst.symbol = "NSE_L2";
+        inst.tick_size_ticks = 1;
+        inst.tick_size_value = 0.05;
+        inst.lot_size = 1;
+        inst.previous_close_ticks = previous_close_ticks;
+        inst.adjusted_base_ticks = previous_close_ticks;
+        inst.lower_price_band_ticks = lower_band_ticks;
+        inst.upper_price_band_ticks = upper_band_ticks;
+
+        OrderBook book(inst.id, std::max<size_t>(64, levels.size() * 2 + 16));
+        OrderId next_id = 1;
+        SequenceNumber next_seq = 1;
+
+        auto add_ord = [&](Side s, OrderType t, PriceTicks px, Quantity qty) {
+            if (qty <= 0) return;
+            Order o;
+            o.order_id = next_id++;
+            o.participant_id = 1;
+            o.instrument_id = inst.id;
+            o.arrival_sequence = next_seq++;
+            o.timestamp_ns = static_cast<TimestampNs>(o.arrival_sequence) * 1000;
+            o.side = s;
+            o.type = t;
+            o.limit_price_ticks = px;
+            o.original_quantity = qty;
+            o.remaining_quantity = qty;
+            o.original_sequence = o.arrival_sequence;
+            o.original_timestamp_ns = o.timestamp_ns;
+            book.insert_order(std::move(o));
+        };
+
+        add_ord(Side::BUY, OrderType::MARKET, 0, market_buy_qty);
+        add_ord(Side::SELL, OrderType::MARKET, 0, market_sell_qty);
+        for (const auto& [px, bq, sq] : levels) {
+            if (bq > 0) add_ord(Side::BUY, OrderType::LIMIT, px, bq);
+            if (sq > 0) add_ord(Side::SELL, OrderType::LIMIT, px, sq);
+        }
+        return EquilibriumCalculator::discover(book, inst);
     });
 }
