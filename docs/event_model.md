@@ -8,7 +8,7 @@ All state mutations in AuctionLab flow through `SimulationEngine` (`cpp/src/core
 - `sequence` (`uint64_t`): Strictly increasing sequence number for equal timestamps.
 - `type` (`EventType`): `ORDER_SUBMIT`, `ORDER_MODIFY`, `ORDER_CANCEL`, and lifecycle markers.
 - `instrument_id` (`uint64_t`): Target instrument ID dispatched to its dedicated `OrderBook`.
-- `source` (`string`): Provenance tag (e.g., `SYNTHETIC`, `NSE_CENTRAL_HUB_SPOT_L2`, `FIXTURE`).
+- `source` (`string`): Provenance tag (e.g., `SYNTHETIC`, `NSE_SPOT_L2`, `FIXTURE`).
 - `payload` (`json`): Event-specific fields (`order_id`, `participant_id`, `side`, `order_type`, `limit_price_ticks`, `quantity`, etc.).
 
 ## Processing Contract

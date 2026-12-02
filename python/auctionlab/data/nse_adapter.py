@@ -28,23 +28,23 @@ def _load_dotenv(env_path: str | Path = ".env") -> None:
             os.environ[key] = val
 
 
-def resolve_nse_data_lake_dir(data_lake_dir: str | Path | None = None) -> Path:
-    """Resolve NSE data lake directory from argument or .env/NSE_DATA_LAKE_DIR (no fallback)."""
+def resolve_market_data_dir(market_data_dir: str | Path | None = None) -> Path:
+    """Resolve user-supplied market data directory from argument or .env/MARKET_DATA_DIR."""
     _load_dotenv()
     raw = (
-        str(data_lake_dir)
-        if data_lake_dir is not None
-        else os.environ.get("NSE_DATA_LAKE_DIR", "")
+        str(market_data_dir)
+        if market_data_dir is not None
+        else os.environ.get("MARKET_DATA_DIR", "")
     )
     if not raw.strip():
         raise ValueError(
-            "NSE_DATA_LAKE_DIR is not set. Copy .env.example to .env and set NSE_DATA_LAKE_DIR, "
-            "or pass data_lake_dir explicitly."
+            "MARKET_DATA_DIR is not set. Copy .env.example to .env and set MARKET_DATA_DIR "
+            "to your own market data source, or pass market_data_dir explicitly."
         )
-    lake = Path(raw)
-    if not lake.exists():
-        raise FileNotFoundError(f"Configured NSE_DATA_LAKE_DIR does not exist: {lake}")
-    return lake
+    data_dir = Path(raw)
+    if not data_dir.exists():
+        raise FileNotFoundError(f"Configured MARKET_DATA_DIR does not exist: {data_dir}")
+    return data_dir
 
 
 def _align_tick(price: float, tick_size: float) -> float:
@@ -94,7 +94,7 @@ def parse_nse_spot_l2_snapshot(
     instrument_id: int = 1001,
     base_timestamp_ns: int = 9 * 3600 * 1_000_000_000,
 ) -> dict[str, Any]:
-    """Parse orderBook (5-level), tradeInfo, and priceInfo from NSE_Central_Hub spot_equities."""
+    """Parse orderBook (5-level), tradeInfo, and priceInfo from an equity snapshot .jsonl.gz."""
     selected_rec: dict[str, Any] | None = None
     with gzip.open(jsonl_gz_path, "rt", encoding="utf-8") as f:
         for line in f:
@@ -133,7 +133,7 @@ def parse_nse_spot_l2_snapshot(
                     "sequence": seq,
                     "type": "ORDER_SUBMIT",
                     "instrument_id": instrument_id,
-                    "source": "NSE_CENTRAL_HUB_SPOT_L2",
+                    "source": "NSE_SPOT_L2",
                     "payload": {
                         "order_id": oid,
                         "participant_id": 100 + lvl,
@@ -158,7 +158,7 @@ def parse_nse_spot_l2_snapshot(
                     "sequence": seq,
                     "type": "ORDER_SUBMIT",
                     "instrument_id": instrument_id,
-                    "source": "NSE_CENTRAL_HUB_SPOT_L2",
+                    "source": "NSE_SPOT_L2",
                     "payload": {
                         "order_id": oid,
                         "participant_id": 200 + lvl,
@@ -186,7 +186,7 @@ def parse_nse_derivatives_l2(
     instrument_id: int = 2001,
     max_records: int = 100,
 ) -> list[dict[str, Any]]:
-    """Parse derivatives_l2/*.jsonl.gz futures records from NSE_Central_Hub."""
+    """Parse derivatives_l2/*.jsonl.gz futures snapshot records."""
     records: list[dict[str, Any]] = []
     with gzip.open(jsonl_gz_path, "rt", encoding="utf-8") as f:
         for i, line in enumerate(f):
@@ -285,12 +285,12 @@ def calibrate_config_from_ohlcv_csv(
 
 
 
-def calibrate_from_nse_central_hub_jsonl_gz(
+def calibrate_from_nse_snapshot_jsonl_gz(
     jsonl_gz_path: str | Path,
     output_yaml_path: str | Path,
     seed: int = 20261130,
 ) -> dict[str, object]:
-    """Read a real NSE_Central_Hub spot_equities .jsonl.gz file and emit a calibrated YAML."""
+    """Read an equity snapshot .jsonl.gz file and emit a calibrated simulation YAML."""
     parsed = parse_nse_spot_l2_snapshot(jsonl_gz_path, instrument_id=1001)
     inst = parsed["instrument"]
     symbol = str(inst["symbol"])
@@ -337,15 +337,15 @@ def calibrate_from_nse_central_hub_jsonl_gz(
 
 
 
-def calibrate_multi_symbol_from_nse_central_hub(
-    data_lake_dir: str | Path,
+def calibrate_multi_symbol_from_snapshots(
+    market_data_dir: str | Path,
     symbols: list[str],
     output_yaml_path: str | Path,
     seed: int = 20261130,
 ) -> dict[str, object]:
-    """Calibrate a multi-instrument SimulationConfig from NSE_Central_Hub spot_equities."""
-    lake = Path(data_lake_dir)
-    spot_dir = lake / "spot_equities"
+    """Calibrate a multi-instrument SimulationConfig from daily equity snapshot files."""
+    data_root = Path(market_data_dir)
+    spot_dir = data_root / "spot_equities"
     instruments: list[dict[str, Any]] = []
     for idx, sym in enumerate(symbols):
         matches = sorted(spot_dir.rglob(f"SPOT_{sym.upper()}.jsonl.gz"))
@@ -498,7 +498,7 @@ def verify_nse_preopen_equilibrium(
 
 
 def build_historical_nse_ml_dataset(
-    data_lake_dir: str | Path,
+    market_data_dir: str | Path,
     symbols: list[str] | None = None,
     seq_len: int = 10,
     orders_per_session: int = 1000,
@@ -506,7 +506,7 @@ def build_historical_nse_ml_dataset(
     config_path: str | Path = "configs/simulation/default.yaml",
     ruleset_path: str | Path = "specifications/rules/nse_equity_preopen_v1.yaml",
 ) -> pl.DataFrame:
-    """Build a multi-day chronological ML dataset calibrated from real NSE_Central_Hub dates."""
+    """Build a multi-day chronological ML dataset calibrated from historical NSE snapshot dates."""
     import numpy as np
     from auctionlab.datasets.builder import (
         CUTOFF_0905_NS,
@@ -521,8 +521,8 @@ def build_historical_nse_ml_dataset(
         extract_features,
     )
 
-    lake = Path(data_lake_dir)
-    spot_root = lake / "spot_equities"
+    data_root = Path(market_data_dir)
+    spot_root = data_root / "spot_equities"
     target_syms = symbols or ["RELIANCE", "ADANIENT", "ABB"]
     date_dirs = sorted(d for d in spot_root.iterdir() if d.is_dir())
 
@@ -650,7 +650,7 @@ def build_historical_nse_ml_dataset(
                     "drift_pct": drift_pct,
                     "direction": direction,
                     "toxicity": toxicity,
-                    "source": "NSE_CENTRAL_HUB_45D",
+                    "source": "NSE_HISTORICAL_SNAPSHOTS",
                     "is_synthetic": True,
                 }
                 for i, name in enumerate(FEATURE_NAMES):

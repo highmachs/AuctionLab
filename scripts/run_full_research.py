@@ -1,4 +1,4 @@
-"""Run full 120-session multi-regime research evaluation + real NSE_Central_Hub checks."""
+"""Run full 120-session multi-regime research evaluation + user-supplied NSE snapshot checks."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 from auctionlab.data.nse_adapter import (
     build_historical_nse_ml_dataset,
-    resolve_nse_data_lake_dir,
+    resolve_market_data_dir,
     verify_nse_preopen_equilibrium,
 )
 from auctionlab.datasets.builder import generate_synthetic_ml_dataset, regime_holdout_split
 from auctionlab.reports.research_report import (
-    evaluate_on_nse_central_hub,
+    evaluate_on_market_snapshots,
     generate_research_report,
 )
 
@@ -40,23 +40,23 @@ def main() -> None:
     )
 
     tr_r, va_r, te_r = regime_holdout_split(df, held_out_regime="clustered_flow")
-    nse_res = evaluate_on_nse_central_hub()
+    nse_res = evaluate_on_market_snapshots()
 
-    lake = resolve_nse_data_lake_dir()
-    preopen_override = os.environ.get("NSE_PREOPEN_FO_PATH", "").strip()
+    data_root = resolve_market_data_dir()
+    preopen_override = os.environ.get("MARKET_PREOPEN_FILE", "").strip()
     preopen_fo = (
         Path(preopen_override)
         if preopen_override
-        else (lake / "pre_open" / "2026-12-02" / "pre_open_FO.jsonl")
+        else (data_root / "pre_open" / "2026-12-02" / "pre_open_FO.jsonl")
     )
     if not preopen_fo.exists():
         raise FileNotFoundError(
-            f"pre_open_FO.jsonl not found at {preopen_fo}. Set NSE_PREOPEN_FO_PATH in .env."
+            f"pre_open_FO.jsonl not found at {preopen_fo}. Set MARKET_PREOPEN_FILE in .env."
         )
     iep_check = verify_nse_preopen_equilibrium(preopen_fo, max_symbols=50)
 
     nse_df = build_historical_nse_ml_dataset(
-        lake,
+        data_root,
         symbols=["RELIANCE", "ADANIENT", "ABB"],
         seq_len=10,
         orders_per_session=800,
@@ -89,9 +89,9 @@ def main() -> None:
         "gru_toxicity": results["gru_toxicity"],
         "tcn_regression": results["tcn_regression"],
         "tcn_toxicity": results["tcn_toxicity"],
-        "nse_central_hub": nse_res,
+        "market_snapshot_eval": nse_res,
         "nse_preopen_fo_iep_check": iep_check,
-        "nse_45d_historical": nse_45d_summary,
+        "nse_historical_eval": nse_45d_summary,
     }
     print(json.dumps(summary, indent=2))
 

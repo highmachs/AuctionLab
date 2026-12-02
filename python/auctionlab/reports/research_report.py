@@ -10,9 +10,9 @@ import numpy as np
 import plotly.graph_objects as go
 import polars as pl
 from auctionlab.data.nse_adapter import (
-    calibrate_multi_symbol_from_nse_central_hub,
+    calibrate_multi_symbol_from_snapshots,
     parse_nse_spot_l2_snapshot,
-    resolve_nse_data_lake_dir,
+    resolve_market_data_dir,
 )
 from auctionlab.datasets.builder import chronological_session_split
 from auctionlab.engine import Simulation
@@ -77,26 +77,25 @@ def _eval_sequence_predictor(
     )
 
 
-def evaluate_on_nse_central_hub(
-    data_lake_dir: str | Path | None = None,
+def evaluate_on_market_snapshots(
+    market_data_dir: str | Path | None = None,
     symbols: list[str] | None = None,
     work_dir: str | Path = "outputs/simulations/nse_calibrated_eval",
 ) -> dict[str, Any]:
-    """Run calibrated C++ SimulationEngine on real NSE_Central_Hub symbols (PRD Section 18)."""
-    lake = resolve_nse_data_lake_dir(data_lake_dir)
-
+    """Run calibrated C++ SimulationEngine on user-supplied NSE snapshot files (PRD Section 18)."""
+    data_root = resolve_market_data_dir(market_data_dir)
     target_symbols = symbols or ["RELIANCE", "ADANIENT", "ABB"]
     wdir = Path(work_dir)
     wdir.mkdir(parents=True, exist_ok=True)
     yaml_path = wdir / "nse_calibrated.yaml"
 
-    calibrate_multi_symbol_from_nse_central_hub(lake, target_symbols, yaml_path)
+    calibrate_multi_symbol_from_snapshots(data_root, target_symbols, yaml_path)
     sim = Simulation.from_config(yaml_path)
     res = sim.run()
 
     spot_l2_counts: dict[str, int] = {}
     for sym in target_symbols:
-        matches = sorted((lake / "spot_equities").rglob(f"SPOT_{sym.upper()}.jsonl.gz"))
+        matches = sorted((data_root / "spot_equities").rglob(f"SPOT_{sym.upper()}.jsonl.gz"))
         if matches:
             parsed = parse_nse_spot_l2_snapshot(matches[0])
             spot_l2_counts[sym] = len(parsed["events"])
