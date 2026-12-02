@@ -52,15 +52,13 @@ Open `outputs/simulations/demo_run/auction_dashboard.html` in any browser to exp
 ```
 
 ### Run Full Multi-Model Research Report (MLflow + Plotly)
+Copy `.env.example` to `.env` and set `NSE_DATA_LAKE_DIR` to your local NSE data lake directory:
 ```powershell
+Copy-Item .env.example .env
+# Edit .env and set NSE_DATA_LAKE_DIR=/path/to/your/NSE_Central_Hub/data_lake
 uv run python scripts/run_full_research.py
 ```
-If you have a local `NSE_Central_Hub` data lake, point `NSE_DATA_LAKE_DIR` to it before running:
-```powershell
-$env:NSE_DATA_LAKE_DIR = "C:\path\to\NSE_Central_Hub\data_lake"
-uv run python scripts/run_full_research.py
-```
-Without `NSE_DATA_LAKE_DIR`, it automatically uses the included `data/raw/sample_preopen_fo.jsonl` fixture for NSE IEP conformance.
+If `NSE_DATA_LAKE_DIR` is missing, `run_full_research.py` fails fast with a clear configuration error pointing to `.env.example`. For a quick standalone NSE IEP conformance check without an external data lake, use the included `data/raw/sample_preopen_fo.jsonl` in `.\scripts\demo.ps1`.
 
 ---
 

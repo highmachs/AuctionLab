@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 from auctionlab.data.nse_adapter import (
     build_historical_nse_ml_dataset,
+    resolve_nse_data_lake_dir,
     verify_nse_preopen_equilibrium,
 )
 from auctionlab.datasets.builder import generate_synthetic_ml_dataset, regime_holdout_split
@@ -41,39 +42,40 @@ def main() -> None:
     tr_r, va_r, te_r = regime_holdout_split(df, held_out_regime="clustered_flow")
     nse_res = evaluate_on_nse_central_hub()
 
-    lake = Path(os.environ.get("NSE_DATA_LAKE_DIR", "data/raw/nse_data_lake"))
-    preopen_fo = lake / "pre_open" / "2026-12-02" / "pre_open_FO.jsonl"
-    if not preopen_fo.exists():
-        preopen_fo = Path("data/raw/sample_preopen_fo.jsonl")
-    iep_check = (
-        verify_nse_preopen_equilibrium(preopen_fo, max_symbols=50)
-        if preopen_fo.exists()
-        else {"available": False}
+    lake = resolve_nse_data_lake_dir()
+    preopen_override = os.environ.get("NSE_PREOPEN_FO_PATH", "").strip()
+    preopen_fo = (
+        Path(preopen_override)
+        if preopen_override
+        else (lake / "pre_open" / "2026-12-02" / "pre_open_FO.jsonl")
     )
+    if not preopen_fo.exists():
+        raise FileNotFoundError(
+            f"pre_open_FO.jsonl not found at {preopen_fo}. Set NSE_PREOPEN_FO_PATH in .env."
+        )
+    iep_check = verify_nse_preopen_equilibrium(preopen_fo, max_symbols=50)
 
-    nse_45d_summary: dict[str, object] = {"available": False}
-    if (lake / "spot_equities").exists():
-        nse_df = build_historical_nse_ml_dataset(
-            lake,
-            symbols=["RELIANCE", "ADANIENT", "ABB"],
-            seq_len=10,
-            orders_per_session=800,
-        )
-        nse_rep = generate_research_report(
-            nse_df,
-            model_dir="outputs/models/gru_nse45d",
-            report_html_path=out_dir / "research_report_nse45d.html",
-            epochs=20,
-        )
-        nse_45d_summary = {
-            "available": True,
-            "rows": len(nse_df),
-            "dates": nse_df["session_date"].n_unique(),
-            "zero_drift": nse_rep["zero_drift"],
-            "gbt_drift": nse_rep["gbt_drift"],
-            "gru_regression": nse_rep["gru_regression"],
-            "tcn_regression": nse_rep["tcn_regression"],
-        }
+    nse_df = build_historical_nse_ml_dataset(
+        lake,
+        symbols=["RELIANCE", "ADANIENT", "ABB"],
+        seq_len=10,
+        orders_per_session=800,
+    )
+    nse_rep = generate_research_report(
+        nse_df,
+        model_dir="outputs/models/gru_nse45d",
+        report_html_path=out_dir / "research_report_nse45d.html",
+        epochs=20,
+    )
+    nse_45d_summary = {
+        "available": True,
+        "rows": len(nse_df),
+        "dates": nse_df["session_date"].n_unique(),
+        "zero_drift": nse_rep["zero_drift"],
+        "gbt_drift": nse_rep["gbt_drift"],
+        "gru_regression": nse_rep["gru_regression"],
+        "tcn_regression": nse_rep["tcn_regression"],
+    }
 
     summary = {
         "sessions": 120,

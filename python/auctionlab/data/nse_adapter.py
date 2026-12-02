@@ -4,11 +4,47 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 import yaml
+
+
+def _load_dotenv(env_path: str | Path = ".env") -> None:
+    """Load key=value pairs from a local .env file into os.environ if not already set."""
+    p = Path(env_path)
+    if not p.exists():
+        return
+    for raw_line in p.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
+def resolve_nse_data_lake_dir(data_lake_dir: str | Path | None = None) -> Path:
+    """Resolve NSE data lake directory from argument or .env/NSE_DATA_LAKE_DIR (no fallback)."""
+    _load_dotenv()
+    raw = (
+        str(data_lake_dir)
+        if data_lake_dir is not None
+        else os.environ.get("NSE_DATA_LAKE_DIR", "")
+    )
+    if not raw.strip():
+        raise ValueError(
+            "NSE_DATA_LAKE_DIR is not set. Copy .env.example to .env and set NSE_DATA_LAKE_DIR, "
+            "or pass data_lake_dir explicitly."
+        )
+    lake = Path(raw)
+    if not lake.exists():
+        raise FileNotFoundError(f"Configured NSE_DATA_LAKE_DIR does not exist: {lake}")
+    return lake
 
 
 def _align_tick(price: float, tick_size: float) -> float:

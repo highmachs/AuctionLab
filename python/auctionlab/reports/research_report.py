@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +12,7 @@ import polars as pl
 from auctionlab.data.nse_adapter import (
     calibrate_multi_symbol_from_nse_central_hub,
     parse_nse_spot_l2_snapshot,
+    resolve_nse_data_lake_dir,
 )
 from auctionlab.datasets.builder import chronological_session_split
 from auctionlab.engine import Simulation
@@ -83,11 +83,7 @@ def evaluate_on_nse_central_hub(
     work_dir: str | Path = "outputs/simulations/nse_calibrated_eval",
 ) -> dict[str, Any]:
     """Run calibrated C++ SimulationEngine on real NSE_Central_Hub symbols (PRD Section 18)."""
-    lake = Path(
-        data_lake_dir or os.environ.get("NSE_DATA_LAKE_DIR", "data/raw/nse_data_lake")
-    )
-    if not lake.exists():
-        return {"available": False, "reason": f"Data lake not found: {lake}"}
+    lake = resolve_nse_data_lake_dir(data_lake_dir)
 
     target_symbols = symbols or ["RELIANCE", "ADANIENT", "ABB"]
     wdir = Path(work_dir)
