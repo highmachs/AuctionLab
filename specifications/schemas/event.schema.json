@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AuctionLab EventEnvelope",
+  "type": "object",
+  "required": ["event_id", "timestamp_ns", "sequence", "type", "instrument_id", "source", "payload"],
+  "properties": {
+    "event_id": { "type": "integer", "minimum": 1 },
+    "timestamp_ns": { "type": "integer", "minimum": 0 },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "type": {
+      "enum": [
+        "SESSION_START",
+        "PHASE_CHANGE",
+        "ORDER_SUBMIT",
+        "ORDER_ACCEPT",
+        "ORDER_REJECT",
+        "ORDER_MODIFY",
+        "ORDER_CANCEL",
+        "ORDER_LOCK",
+        "INDICATIVE_PRICE_UPDATE",
+        "RANDOM_CLOSURE",
+        "EQUILIBRIUM_DISCOVERY",
+        "MATCHING_START",
+        "TRADE",
+        "ORDER_PARTIAL_FILL",
+        "ORDER_FULL_FILL",
+        "TRANSFER_START",
+        "MARKET_ORDER_CONVERSION",
+        "ORDER_TRANSFER",
+        "TRANSFER_COMPLETE",
+        "SESSION_COMPLETE",
+        "SIMULATION_FAIL"
+      ]
+    },
+    "instrument_id": { "type": "integer", "minimum": 1 },
+    "source": { "type": "string", "minLength": 1 },
+    "payload": { "type": "object" },
+    "accepted": { "type": "boolean" },
+    "error_code": { "type": "string" },
+    "message": { "type": "string" }
+  }
+}

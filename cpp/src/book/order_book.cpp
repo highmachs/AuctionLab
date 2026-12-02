@@ -4,7 +4,7 @@
 namespace auctionlab {
 
 ErrorCode OrderBook::insert_order(Order order) {
-    if (orders_.find(order.order_id) != orders_.end()) {
+    if (order_index_.find(order.order_id) != kInvalidSlot) {
         return ErrorCode::DUPLICATE_ORDER_ID;
     }
     if (order.instrument_id != instrument_id_) {
@@ -19,24 +19,42 @@ ErrorCode OrderBook::insert_order(Order order) {
     }
 
     order.state = OrderState::ACTIVE;
-    OrderId id = order.order_id;
-    orders_.emplace(id, std::move(order));
-    add_to_queue(orders_.at(id));
+    const OrderId id = order.order_id;
+    const uint32_t slot_idx = pool_->allocate(std::move(order));
+    order_index_.insert(id, slot_idx);
+    add_to_queue(slot_idx, pool_->slot(slot_idx).order);
+    return ErrorCode::OK;
+}
+
+ErrorCode OrderBook::restore_order(Order order) {
+    if (order_index_.find(order.order_id) != kInvalidSlot) {
+        return ErrorCode::DUPLICATE_ORDER_ID;
+    }
+    if (order.instrument_id != instrument_id_) {
+        return ErrorCode::INVALID_INSTRUMENT;
+    }
+    const OrderId id = order.order_id;
+    const bool active = order.is_active_for_matching();
+    const uint32_t slot_idx = pool_->allocate(std::move(order));
+    order_index_.insert(id, slot_idx);
+    if (active) {
+        add_to_queue(slot_idx, pool_->slot(slot_idx).order);
+    }
     return ErrorCode::OK;
 }
 
 ErrorCode OrderBook::cancel_order(OrderId order_id) {
-    auto it = orders_.find(order_id);
-    if (it == orders_.end()) {
+    const uint32_t slot_idx = order_index_.find(order_id);
+    if (slot_idx == kInvalidSlot) {
         return ErrorCode::ORDER_NOT_FOUND;
     }
-    Order& ord = it->second;
+    Order& ord = pool_->slot(slot_idx).order;
     if (ord.state == OrderState::FILLED) return ErrorCode::ORDER_ALREADY_FILLED;
     if (ord.state == OrderState::CANCELLED) return ErrorCode::ORDER_ALREADY_CANCELLED;
     if (ord.state == OrderState::LOCKED || ord.locked) return ErrorCode::MARKET_ORDER_LOCKED;
     if (!ord.is_active_for_matching()) return ErrorCode::CANCELLATION_NOT_ALLOWED;
 
-    remove_from_queue(ord);
+    remove_from_queue(slot_idx, ord);
     ord.remaining_quantity = 0;
     return ord.transition_to(OrderState::CANCELLED);
 }
@@ -47,11 +65,11 @@ ErrorCode OrderBook::modify_order(OrderId order_id,
                                   SequenceNumber new_sequence,
                                   TimestampNs new_timestamp_ns,
                                   bool qty_reduction_retains_priority) {
-    auto it = orders_.find(order_id);
-    if (it == orders_.end()) {
+    const uint32_t slot_idx = order_index_.find(order_id);
+    if (slot_idx == kInvalidSlot) {
         return ErrorCode::ORDER_NOT_FOUND;
     }
-    Order& ord = it->second;
+    Order& ord = pool_->slot(slot_idx).order;
     if (ord.state == OrderState::FILLED) return ErrorCode::ORDER_ALREADY_FILLED;
     if (ord.state == OrderState::CANCELLED) return ErrorCode::ORDER_ALREADY_CANCELLED;
     if (ord.state == OrderState::LOCKED || ord.locked) return ErrorCode::MARKET_ORDER_LOCKED;
@@ -67,10 +85,10 @@ ErrorCode OrderBook::modify_order(OrderId order_id,
     }
 
     // Lose priority: remove from old queue, update, re-insert at back
-    remove_from_queue(ord);
+    remove_from_queue(slot_idx, ord);
     if (new_limit_price.has_value()) {
         if (ord.type == OrderType::LIMIT && *new_limit_price <= 0) {
-            add_to_queue(ord);
+            add_to_queue(slot_idx, ord);
             return ErrorCode::INVALID_PRICE;
         }
         ord.limit_price_ticks = *new_limit_price;
@@ -81,23 +99,23 @@ ErrorCode OrderBook::modify_order(OrderId order_id,
     }
     ord.arrival_sequence = new_sequence;
     ord.timestamp_ns = new_timestamp_ns;
-    add_to_queue(ord);
+    add_to_queue(slot_idx, ord);
     return ErrorCode::OK;
 }
 
 size_t OrderBook::lock_market_orders() {
     size_t locked_count = 0;
     for (OrderId id : market_buys_) {
-        auto& ord = orders_.at(id);
-        if (ord.state == OrderState::ACTIVE) {
-            ord.transition_to(OrderState::LOCKED);
+        Order* ord = find_order_mut(id);
+        if (ord && ord->state == OrderState::ACTIVE) {
+            ord->transition_to(OrderState::LOCKED);
             ++locked_count;
         }
     }
     for (OrderId id : market_sells_) {
-        auto& ord = orders_.at(id);
-        if (ord.state == OrderState::ACTIVE) {
-            ord.transition_to(OrderState::LOCKED);
+        Order* ord = find_order_mut(id);
+        if (ord && ord->state == OrderState::ACTIVE) {
+            ord->transition_to(OrderState::LOCKED);
             ++locked_count;
         }
     }
@@ -105,15 +123,15 @@ size_t OrderBook::lock_market_orders() {
 }
 
 ErrorCode OrderBook::fill_order(OrderId order_id, Quantity fill_qty) {
-    auto it = orders_.find(order_id);
-    if (it == orders_.end()) return ErrorCode::ORDER_NOT_FOUND;
-    Order& ord = it->second;
+    const uint32_t slot_idx = order_index_.find(order_id);
+    if (slot_idx == kInvalidSlot) return ErrorCode::ORDER_NOT_FOUND;
+    Order& ord = pool_->slot(slot_idx).order;
     if (fill_qty <= 0 || fill_qty > ord.remaining_quantity) {
         return ErrorCode::INVALID_QUANTITY;
     }
     ord.remaining_quantity -= fill_qty;
     if (ord.remaining_quantity == 0) {
-        remove_from_queue(ord);
+        remove_from_queue(slot_idx, ord);
         return ord.transition_to(OrderState::FILLED);
     } else if (ord.state == OrderState::ACTIVE || ord.state == OrderState::LOCKED) {
         return ord.transition_to(OrderState::PARTIALLY_FILLED);
@@ -122,13 +140,13 @@ ErrorCode OrderBook::fill_order(OrderId order_id, Quantity fill_qty) {
 }
 
 const Order* OrderBook::find_order(OrderId order_id) const noexcept {
-    auto it = orders_.find(order_id);
-    return it == orders_.end() ? nullptr : &it->second;
+    const uint32_t slot_idx = order_index_.find(order_id);
+    return slot_idx == kInvalidSlot ? nullptr : &pool_->slot(slot_idx).order;
 }
 
 Order* OrderBook::find_order_mut(OrderId order_id) noexcept {
-    auto it = orders_.find(order_id);
-    return it == orders_.end() ? nullptr : &it->second;
+    const uint32_t slot_idx = order_index_.find(order_id);
+    return slot_idx == kInvalidSlot ? nullptr : &pool_->slot(slot_idx).order;
 }
 
 std::optional<PriceTicks> OrderBook::best_bid() const noexcept {
@@ -143,20 +161,26 @@ std::optional<PriceTicks> OrderBook::best_ask() const noexcept {
 
 Quantity OrderBook::total_market_buy_qty() const noexcept {
     Quantity total = 0;
-    for (OrderId id : market_buys_) total += orders_.at(id).remaining_quantity;
+    for (OrderId id : market_buys_) {
+        if (const Order* ord = find_order(id)) total += ord->remaining_quantity;
+    }
     return total;
 }
 
 Quantity OrderBook::total_market_sell_qty() const noexcept {
     Quantity total = 0;
-    for (OrderId id : market_sells_) total += orders_.at(id).remaining_quantity;
+    for (OrderId id : market_sells_) {
+        if (const Order* ord = find_order(id)) total += ord->remaining_quantity;
+    }
     return total;
 }
 
 Quantity OrderBook::total_limit_buy_qty() const noexcept {
     Quantity total = 0;
     for (const auto& [px, q] : bids_) {
-        for (OrderId id : q) total += orders_.at(id).remaining_quantity;
+        for (OrderId id : q) {
+            if (const Order* ord = find_order(id)) total += ord->remaining_quantity;
+        }
     }
     return total;
 }
@@ -164,7 +188,9 @@ Quantity OrderBook::total_limit_buy_qty() const noexcept {
 Quantity OrderBook::total_limit_sell_qty() const noexcept {
     Quantity total = 0;
     for (const auto& [px, q] : asks_) {
-        for (OrderId id : q) total += orders_.at(id).remaining_quantity;
+        for (OrderId id : q) {
+            if (const Order* ord = find_order(id)) total += ord->remaining_quantity;
+        }
     }
     return total;
 }
@@ -180,51 +206,56 @@ BookSnapshot OrderBook::snapshot(size_t max_levels) const {
     for (const auto& [px, q] : bids_) {
         if (count++ >= max_levels) break;
         Quantity qty = 0;
-        for (OrderId id : q) qty += orders_.at(id).remaining_quantity;
+        for (OrderId id : q) {
+            if (const Order* ord = find_order(id)) qty += ord->remaining_quantity;
+        }
         snap.bids.push_back({px, qty, q.size()});
     }
     count = 0;
     for (const auto& [px, q] : asks_) {
         if (count++ >= max_levels) break;
         Quantity qty = 0;
-        for (OrderId id : q) qty += orders_.at(id).remaining_quantity;
+        for (OrderId id : q) {
+            if (const Order* ord = find_order(id)) qty += ord->remaining_quantity;
+        }
         snap.asks.push_back({px, qty, q.size()});
     }
     return snap;
 }
 
-void OrderBook::remove_from_queue(const Order& ord) {
-    auto erase_id = [](std::deque<OrderId>& q, OrderId id) {
-        auto it = std::find(q.begin(), q.end(), id);
-        if (it != q.end()) q.erase(it);
-    };
+void OrderBook::remove_from_queue(uint32_t slot_idx, const Order& ord) {
     if (ord.type == OrderType::MARKET) {
-        if (ord.side == Side::BUY) erase_id(market_buys_, ord.order_id);
-        else erase_id(market_sells_, ord.order_id);
+        if (ord.side == Side::BUY) market_buys_.erase(slot_idx);
+        else market_sells_.erase(slot_idx);
     } else {
         if (ord.side == Side::BUY) {
             auto map_it = bids_.find(ord.limit_price_ticks);
             if (map_it != bids_.end()) {
-                erase_id(map_it->second, ord.order_id);
+                map_it->second.erase(slot_idx);
                 if (map_it->second.empty()) bids_.erase(map_it);
             }
         } else {
             auto map_it = asks_.find(ord.limit_price_ticks);
             if (map_it != asks_.end()) {
-                erase_id(map_it->second, ord.order_id);
+                map_it->second.erase(slot_idx);
                 if (map_it->second.empty()) asks_.erase(map_it);
             }
         }
     }
 }
 
-void OrderBook::add_to_queue(const Order& ord) {
+void OrderBook::add_to_queue(uint32_t slot_idx, const Order& ord) {
     if (ord.type == OrderType::MARKET) {
-        if (ord.side == Side::BUY) market_buys_.push_back(ord.order_id);
-        else market_sells_.push_back(ord.order_id);
+        if (ord.side == Side::BUY) market_buys_.push_back(slot_idx);
+        else market_sells_.push_back(slot_idx);
     } else {
-        if (ord.side == Side::BUY) bids_[ord.limit_price_ticks].push_back(ord.order_id);
-        else asks_[ord.limit_price_ticks].push_back(ord.order_id);
+        if (ord.side == Side::BUY) {
+            auto [it, _] = bids_.try_emplace(ord.limit_price_ticks, pool_.get());
+            it->second.push_back(slot_idx);
+        } else {
+            auto [it, _] = asks_.try_emplace(ord.limit_price_ticks, pool_.get());
+            it->second.push_back(slot_idx);
+        }
     }
 }
 

@@ -1,0 +1,52 @@
+{
+  "name": "full_session_lifecycle",
+  "previous_close_ticks": 1000,
+  "lower_band_ticks": 900,
+  "upper_band_ticks": 1100,
+  "events": [
+    {
+      "event_id": 1,
+      "timestamp_ns": 32400000000000,
+      "sequence": 1,
+      "type": "ORDER_SUBMIT",
+      "instrument_id": 1001,
+      "source": "FIXTURE",
+      "payload": {"order_id": 1, "participant_id": 10, "side": "BUY", "order_type": "MARKET", "limit_price_ticks": 0, "quantity": 20}
+    },
+    {
+      "event_id": 2,
+      "timestamp_ns": 32460000000000,
+      "sequence": 2,
+      "type": "ORDER_SUBMIT",
+      "instrument_id": 1001,
+      "source": "FIXTURE",
+      "payload": {"order_id": 2, "participant_id": 11, "side": "SELL", "order_type": "LIMIT", "limit_price_ticks": 1005, "quantity": 30}
+    },
+    {
+      "event_id": 3,
+      "timestamp_ns": 32700000000000,
+      "sequence": 3,
+      "type": "ORDER_SUBMIT",
+      "instrument_id": 1001,
+      "source": "FIXTURE",
+      "payload": {"order_id": 3, "participant_id": 12, "side": "BUY", "order_type": "LIMIT", "limit_price_ticks": 1005, "quantity": 20}
+    },
+    {
+      "event_id": 4,
+      "timestamp_ns": 32710000000000,
+      "sequence": 4,
+      "type": "ORDER_SUBMIT",
+      "instrument_id": 1001,
+      "source": "FIXTURE",
+      "payload": {"order_id": 4, "participant_id": 13, "side": "BUY", "order_type": "MARKET", "limit_price_ticks": 0, "quantity": 10}
+    }
+  ],
+  "expected": {
+    "accepted_events": 3,
+    "rejected_events": 1,
+    "price_discovered": true,
+    "price_ticks": 1005,
+    "total_traded_qty": 30,
+    "transferred_count": 1
+  }
+}

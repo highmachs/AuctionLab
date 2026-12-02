@@ -62,11 +62,38 @@ PYBIND11_MODULE(_auctionlab_core, m) {
         .def_readonly("transferred_count", &TransferResult::transferred_count)
         .def_readonly("market_conversion_count", &TransferResult::market_conversion_count);
 
+    py::class_<PriceLevelSummary>(m, "PriceLevelSummary")
+        .def_readonly("price_ticks", &PriceLevelSummary::price_ticks)
+        .def_readonly("total_quantity", &PriceLevelSummary::total_quantity)
+        .def_readonly("order_count", &PriceLevelSummary::order_count);
+
+    py::class_<BookSnapshot>(m, "BookSnapshot")
+        .def_readonly("market_buy_qty", &BookSnapshot::market_buy_qty)
+        .def_readonly("market_sell_qty", &BookSnapshot::market_sell_qty)
+        .def_readonly("market_buy_count", &BookSnapshot::market_buy_count)
+        .def_readonly("market_sell_count", &BookSnapshot::market_sell_count)
+        .def_readonly("bids", &BookSnapshot::bids)
+        .def_readonly("asks", &BookSnapshot::asks);
+
+    py::class_<IndicativeSnapshot>(m, "IndicativeSnapshot")
+        .def_readonly("timestamp_ns", &IndicativeSnapshot::timestamp_ns)
+        .def_readonly("sequence", &IndicativeSnapshot::sequence)
+        .def_readonly("instrument_id", &IndicativeSnapshot::instrument_id)
+        .def_readonly("equilibrium", &IndicativeSnapshot::equilibrium);
+
+    py::class_<TimedBookSnapshot>(m, "TimedBookSnapshot")
+        .def_readonly("timestamp_ns", &TimedBookSnapshot::timestamp_ns)
+        .def_readonly("sequence", &TimedBookSnapshot::sequence)
+        .def_readonly("instrument_id", &TimedBookSnapshot::instrument_id)
+        .def_readonly("snapshot", &TimedBookSnapshot::snapshot);
+
     py::class_<SimulationResult>(m, "SimulationResult")
         .def_readonly("equilibrium", &SimulationResult::equilibrium)
         .def_readonly("match_result", &SimulationResult::match_result)
         .def_readonly("transfer_result", &SimulationResult::transfer_result)
         .def_readonly("metrics", &SimulationResult::metrics)
+        .def_readonly("indicative_snapshots", &SimulationResult::indicative_snapshots)
+        .def_readonly("book_snapshots", &SimulationResult::book_snapshots)
         .def_readonly("state_hash", &SimulationResult::state_hash);
 
     py::class_<SimulationEngine>(m, "SimulationEngine")
@@ -79,5 +106,32 @@ PYBIND11_MODULE(_auctionlab_core, m) {
         auto sim_cfg = load_simulation_config_yaml(config_path);
         auto ruleset = load_ruleset_yaml(ruleset_path);
         return SimulationEngine(std::move(sim_cfg), std::move(ruleset));
+    });
+
+    m.def("run_synthetic_session", [](const std::string& config_path,
+                                      const std::string& ruleset_path,
+                                      const std::string& regime,
+                                      uint64_t seed,
+                                      size_t order_count,
+                                      size_t snapshot_interval_events,
+                                      int64_t previous_close_ticks) {
+        auto sim_cfg = load_simulation_config_yaml(config_path);
+        auto ruleset = load_ruleset_yaml(ruleset_path);
+        sim_cfg.seed = seed;
+        sim_cfg.data_generator.regime = regime;
+        sim_cfg.data_generator.order_count = order_count;
+        sim_cfg.engine.record_event_journal = false;
+        sim_cfg.engine.record_book_snapshots = true;
+        sim_cfg.engine.snapshot_interval_events = snapshot_interval_events;
+        if (previous_close_ticks > 0 && !sim_cfg.instruments.empty()) {
+            auto& inst = sim_cfg.instruments[0];
+            inst.previous_close_ticks = previous_close_ticks;
+            inst.adjusted_base_ticks = previous_close_ticks;
+            inst.lower_price_band_ticks = std::max<PriceTicks>(1, previous_close_ticks * 9 / 10);
+            inst.upper_price_band_ticks = previous_close_ticks * 11 / 10;
+        }
+        SimulationEngine engine(std::move(sim_cfg), std::move(ruleset));
+        py::gil_scoped_release release;
+        return engine.run_synthetic();
     });
 }

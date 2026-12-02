@@ -65,6 +65,7 @@ struct EngineConfig {
 struct DataGeneratorConfig {
     bool enabled{false};
     std::string mode{"synthetic"};
+    std::string regime;
     size_t order_count{10000};
     std::string arrival_distribution{"poisson"};
     double market_order_ratio{0.15};
@@ -72,6 +73,9 @@ struct DataGeneratorConfig {
     std::string price_distribution{"normal_reference"};
     double cancellation_ratio{0.10};
     double modification_ratio{0.10};
+    double price_std_ticks{15.0};
+    double imbalance_bias{0.0};
+    double cluster_burst_prob{0.25};
 };
 
 struct SimulationConfig {

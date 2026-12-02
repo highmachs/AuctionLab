@@ -1,11 +1,11 @@
 #pragma once
 
-#include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
-#include <unordered_map>
 #include <vector>
+#include "auctionlab/book/order_pool.hpp"
 #include "auctionlab/core/enums.hpp"
 #include "auctionlab/core/error_codes.hpp"
 #include "auctionlab/core/types.hpp"
@@ -30,11 +30,18 @@ struct BookSnapshot {
 
 class OrderBook {
 public:
-    explicit OrderBook(InstrumentId instrument_id) : instrument_id_(instrument_id) {}
+    explicit OrderBook(InstrumentId instrument_id, size_t initial_capacity = 65536)
+        : instrument_id_(instrument_id),
+          pool_(std::make_unique<OrderPool>(initial_capacity)),
+          order_index_(initial_capacity * 2),
+          market_buys_(pool_.get()),
+          market_sells_(pool_.get()) {}
 
     InstrumentId instrument_id() const noexcept { return instrument_id_; }
 
     ErrorCode insert_order(Order order);
+    // Restores a previously checkpointed order preserving its exact OrderState and queue membership if active.
+    ErrorCode restore_order(Order order);
     ErrorCode cancel_order(OrderId order_id);
     ErrorCode modify_order(OrderId order_id,
                            Quantity new_remaining_qty,
@@ -60,24 +67,26 @@ public:
     Quantity total_limit_buy_qty() const noexcept;
     Quantity total_limit_sell_qty() const noexcept;
 
-    const std::deque<OrderId>& market_buys() const noexcept { return market_buys_; }
-    const std::deque<OrderId>& market_sells() const noexcept { return market_sells_; }
-    const std::map<PriceTicks, std::deque<OrderId>, std::greater<PriceTicks>>& bids() const noexcept { return bids_; }
-    const std::map<PriceTicks, std::deque<OrderId>, std::less<PriceTicks>>& asks() const noexcept { return asks_; }
-    const std::unordered_map<OrderId, Order>& all_orders() const noexcept { return orders_; }
+    const IntrusiveOrderQueue& market_buys() const noexcept { return market_buys_; }
+    const IntrusiveOrderQueue& market_sells() const noexcept { return market_sells_; }
+    const std::map<PriceTicks, IntrusiveOrderQueue, std::greater<PriceTicks>>& bids() const noexcept { return bids_; }
+    const std::map<PriceTicks, IntrusiveOrderQueue, std::less<PriceTicks>>& asks() const noexcept { return asks_; }
+    const OrderPool& order_pool() const noexcept { return *pool_; }
+    size_t order_count() const noexcept { return pool_->size(); }
 
     BookSnapshot snapshot(size_t max_levels = 10) const;
 
 private:
-    void remove_from_queue(const Order& ord);
-    void add_to_queue(const Order& ord);
+    void remove_from_queue(uint32_t slot_idx, const Order& ord);
+    void add_to_queue(uint32_t slot_idx, const Order& ord);
 
     InstrumentId instrument_id_;
-    std::unordered_map<OrderId, Order> orders_;
-    std::deque<OrderId> market_buys_;
-    std::deque<OrderId> market_sells_;
-    std::map<PriceTicks, std::deque<OrderId>, std::greater<PriceTicks>> bids_;
-    std::map<PriceTicks, std::deque<OrderId>, std::less<PriceTicks>> asks_;
+    std::unique_ptr<OrderPool> pool_;
+    FlatOrderIndex order_index_;
+    IntrusiveOrderQueue market_buys_;
+    IntrusiveOrderQueue market_sells_;
+    std::map<PriceTicks, IntrusiveOrderQueue, std::greater<PriceTicks>> bids_;
+    std::map<PriceTicks, IntrusiveOrderQueue, std::less<PriceTicks>> asks_;
 };
 
 }  // namespace auctionlab

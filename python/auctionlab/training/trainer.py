@@ -1,4 +1,4 @@
-"""Reproducible training pipeline for AuctionGRU with train-only normalization."""
+"""Reproducible training pipeline for AuctionGRU and AuctionTCN with train-only normalization."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import torch
 import torch.nn as nn
 from auctionlab.features.extractor import FEATURE_NAMES, FEATURE_VERSION
 from auctionlab.models.gru.model import AuctionGRU
+from auctionlab.models.tcn.model import AuctionTCN
 from torch.utils.data import DataLoader, TensorDataset
 
 
@@ -21,6 +22,8 @@ class TrainConfig:
     hidden_size: int = 128
     num_layers: int = 2
     dropout: float = 0.20
+    tcn_channels: int = 64
+    tcn_kernel_size: int = 3
     epochs: int = 20
     batch_size: int = 32
     learning_rate: float = 0.001
@@ -46,13 +49,16 @@ def _to_sequences(df: pl.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray,
     )
 
 
-def train_gru(
+def _train_sequence_model(
+    model: nn.Module,
+    architecture: str,
+    model_id: str,
     train_df: pl.DataFrame,
     val_df: pl.DataFrame,
     output_dir: str | Path,
-    cfg: TrainConfig | None = None,
+    cfg: TrainConfig,
+    extra_meta: dict[str, object],
 ) -> dict[str, float]:
-    cfg = cfg or TrainConfig()
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
 
@@ -65,12 +71,6 @@ def train_gru(
     X_tr = (X_tr - mean) / std
     X_va = (X_va - mean) / std
 
-    model = AuctionGRU(
-        input_dim=len(FEATURE_NAMES),
-        hidden_size=cfg.hidden_size,
-        num_layers=cfg.num_layers,
-        dropout=cfg.dropout,
-    )
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.learning_rate, weight_decay=cfg.weight_decay)
     huber = nn.HuberLoss()
     ce = nn.CrossEntropyLoss()
@@ -120,18 +120,66 @@ def train_gru(
                 break
 
     np.savez(out_path / "normalizer.npz", mean=mean.squeeze(), std=std.squeeze())
+    meta: dict[str, object] = {
+        "model_id": model_id,
+        "architecture": architecture,
+        "feature_version": FEATURE_VERSION,
+        "input_dim": len(FEATURE_NAMES),
+        "best_val_loss": best_val_loss,
+        **extra_meta,
+    }
     with open(out_path / "metadata.json", "w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "model_id": "auctionlab_gru_v1",
-                "feature_version": FEATURE_VERSION,
-                "input_dim": len(FEATURE_NAMES),
-                "hidden_size": cfg.hidden_size,
-                "num_layers": cfg.num_layers,
-                "best_val_loss": best_val_loss,
-            },
-            f,
-            indent=2,
-        )
+        json.dump(meta, f, indent=2)
 
     return {"best_val_loss": best_val_loss}
+
+
+def train_gru(
+    train_df: pl.DataFrame,
+    val_df: pl.DataFrame,
+    output_dir: str | Path,
+    cfg: TrainConfig | None = None,
+) -> dict[str, float]:
+    """Train AuctionGRU on chronological splits."""
+    cfg = cfg or TrainConfig()
+    model = AuctionGRU(
+        input_dim=len(FEATURE_NAMES),
+        hidden_size=cfg.hidden_size,
+        num_layers=cfg.num_layers,
+        dropout=cfg.dropout,
+    )
+    return _train_sequence_model(
+        model=model,
+        architecture="gru",
+        model_id="auctionlab_gru_v1",
+        train_df=train_df,
+        val_df=val_df,
+        output_dir=output_dir,
+        cfg=cfg,
+        extra_meta={"hidden_size": cfg.hidden_size, "num_layers": cfg.num_layers},
+    )
+
+
+def train_tcn(
+    train_df: pl.DataFrame,
+    val_df: pl.DataFrame,
+    output_dir: str | Path,
+    cfg: TrainConfig | None = None,
+) -> dict[str, float]:
+    """Train causal AuctionTCN on the exact same chronological splits."""
+    cfg = cfg or TrainConfig()
+    model = AuctionTCN(
+        input_dim=len(FEATURE_NAMES),
+        channels=cfg.tcn_channels,
+        kernel_size=cfg.tcn_kernel_size,
+    )
+    return _train_sequence_model(
+        model=model,
+        architecture="tcn",
+        model_id="auctionlab_tcn_v1",
+        train_df=train_df,
+        val_df=val_df,
+        output_dir=output_dir,
+        cfg=cfg,
+        extra_meta={"channels": cfg.tcn_channels, "kernel_size": cfg.tcn_kernel_size},
+    )

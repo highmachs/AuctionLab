@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AuctionLab Exchange Ruleset",
+  "type": "object",
+  "required": ["rule_id", "version", "exchange", "segment", "schedule", "phase_rules", "matching"],
+  "properties": {
+    "rule_id": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "exchange": { "type": "string", "minLength": 1 },
+    "segment": { "enum": ["EQUITY", "EQUITY_DERIVATIVES"] },
+    "instrument_categories": {
+      "type": "array",
+      "items": { "enum": ["EQUITY", "INDEX_FUTURE", "STOCK_FUTURE"] }
+    },
+    "effective_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "timezone": { "type": "string" },
+    "schedule": {
+      "type": "object",
+      "required": ["phase_1_start", "phase_1_end", "phase_2_start", "random_closure_earliest", "random_closure_latest", "matching_end", "buffer_end"]
+    },
+    "phase_rules": {
+      "type": "object",
+      "required": ["phase_1_allow_market_submit", "phase_2_allow_market_submit", "lock_market_orders_at_phase_2", "qty_reduction_retains_priority"]
+    },
+    "matching": {
+      "type": "object",
+      "required": ["three_stage", "price_discovery_independent", "fallback_to_previous_close_on_no_discovery"]
+    }
+  }
+}

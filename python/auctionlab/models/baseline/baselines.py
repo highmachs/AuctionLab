@@ -17,6 +17,19 @@ class ZeroDriftBaseline:
         return np.zeros(X.shape[0], dtype=np.float32)
 
 
+class LastObservedDriftBaseline:
+    """Predicts the last observed indicative_change_ticks at cutoff."""
+
+    def __init__(self, drift_feature_idx: int = 3) -> None:
+        self.drift_feature_idx = drift_feature_idx
+
+    def fit(self, X: np.ndarray, y_ticks: np.ndarray) -> LastObservedDriftBaseline:
+        return self
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        return X[:, self.drift_feature_idx].astype(np.float32)
+
+
 class LinearDriftBaseline:
     """Ridge regression baseline with train-only StandardScaler."""
 

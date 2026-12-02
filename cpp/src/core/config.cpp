@@ -228,12 +228,14 @@ SimulationConfig load_simulation_config_yaml(const std::string& path) {
     if (sim["data_generator"]) {
         const auto& dg = sim["data_generator"];
         check_unknown_keys(dg,
-                           {"enabled", "mode", "order_count", "arrival_distribution",
+                           {"enabled", "mode", "regime", "order_count", "arrival_distribution",
                             "market_order_ratio", "buy_order_ratio", "price_distribution",
-                            "cancellation_ratio", "modification_ratio"},
+                            "cancellation_ratio", "modification_ratio",
+                            "price_std_ticks", "imbalance_bias", "cluster_burst_prob"},
                            "simulation.data_generator");
         if (dg["enabled"]) cfg.data_generator.enabled = dg["enabled"].as<bool>();
         if (dg["mode"]) cfg.data_generator.mode = dg["mode"].as<std::string>();
+        if (dg["regime"]) cfg.data_generator.regime = dg["regime"].as<std::string>();
         if (dg["order_count"]) cfg.data_generator.order_count = dg["order_count"].as<size_t>();
         if (dg["arrival_distribution"]) cfg.data_generator.arrival_distribution = dg["arrival_distribution"].as<std::string>();
         if (dg["market_order_ratio"]) cfg.data_generator.market_order_ratio = dg["market_order_ratio"].as<double>();
@@ -241,6 +243,9 @@ SimulationConfig load_simulation_config_yaml(const std::string& path) {
         if (dg["price_distribution"]) cfg.data_generator.price_distribution = dg["price_distribution"].as<std::string>();
         if (dg["cancellation_ratio"]) cfg.data_generator.cancellation_ratio = dg["cancellation_ratio"].as<double>();
         if (dg["modification_ratio"]) cfg.data_generator.modification_ratio = dg["modification_ratio"].as<double>();
+        if (dg["price_std_ticks"]) cfg.data_generator.price_std_ticks = dg["price_std_ticks"].as<double>();
+        if (dg["imbalance_bias"]) cfg.data_generator.imbalance_bias = dg["imbalance_bias"].as<double>();
+        if (dg["cluster_burst_prob"]) cfg.data_generator.cluster_burst_prob = dg["cluster_burst_prob"].as<double>();
 
         auto check_ratio = [&](double r, const std::string& f) {
             if (r < 0.0 || r > 1.0) {

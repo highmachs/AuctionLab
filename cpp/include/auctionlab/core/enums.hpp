@@ -170,4 +170,30 @@ inline std::optional<InstrumentType> parse_instrument_type(std::string_view s) n
     return std::nullopt;
 }
 
+inline std::optional<OrderState> parse_order_state(std::string_view s) noexcept {
+    if (s == "CREATED") return OrderState::CREATED;
+    if (s == "VALIDATING") return OrderState::VALIDATING;
+    if (s == "ACCEPTED") return OrderState::ACCEPTED;
+    if (s == "ACTIVE") return OrderState::ACTIVE;
+    if (s == "LOCKED") return OrderState::LOCKED;
+    if (s == "PARTIALLY_FILLED") return OrderState::PARTIALLY_FILLED;
+    if (s == "FILLED") return OrderState::FILLED;
+    if (s == "CANCELLED") return OrderState::CANCELLED;
+    if (s == "REJECTED") return OrderState::REJECTED;
+    if (s == "TRANSFERRED") return OrderState::TRANSFERRED;
+    return std::nullopt;
+}
+
+inline std::optional<SessionPhase> parse_session_phase(std::string_view s) noexcept {
+    if (s == "PRE_OPEN_START") return SessionPhase::PRE_OPEN_START;
+    if (s == "PHASE_1_MARKET_AND_LIMIT") return SessionPhase::PHASE_1_MARKET_AND_LIMIT;
+    if (s == "PHASE_2_LIMIT_ONLY") return SessionPhase::PHASE_2_LIMIT_ONLY;
+    if (s == "ORDER_ENTRY_RANDOMLY_CLOSED") return SessionPhase::ORDER_ENTRY_RANDOMLY_CLOSED;
+    if (s == "MATCHING") return SessionPhase::MATCHING;
+    if (s == "BUFFER") return SessionPhase::BUFFER;
+    if (s == "CONTINUOUS_TRADING") return SessionPhase::CONTINUOUS_TRADING;
+    if (s == "COMPLETED") return SessionPhase::COMPLETED;
+    return std::nullopt;
+}
+
 }  // namespace auctionlab

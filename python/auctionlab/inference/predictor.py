@@ -9,10 +9,11 @@ import numpy as np
 import torch
 from auctionlab.features.extractor import FEATURE_NAMES, FEATURE_VERSION
 from auctionlab.models.gru.model import AuctionGRU
+from auctionlab.models.tcn.model import AuctionTCN
 
 
 class AuctionPredictor:
-    """Loads saved AuctionGRU checkpoint + train-only normalizer for inference."""
+    """Loads saved AuctionGRU/AuctionTCN checkpoint + train-only normalizer for inference."""
 
     def __init__(self, model_dir: str | Path, ood_z_threshold: float = 6.0) -> None:
         mpath = Path(model_dir)
@@ -37,12 +38,20 @@ class AuctionPredictor:
         self.std = norm["std"].astype(np.float32)
         self.ood_z_threshold = ood_z_threshold
 
-        self.model = AuctionGRU(
-            input_dim=int(self.meta["input_dim"]),
-            hidden_size=int(self.meta["hidden_size"]),
-            num_layers=int(self.meta["num_layers"]),
-            dropout=0.0,
-        )
+        arch = str(self.meta.get("architecture", "gru")).lower()
+        if arch == "tcn":
+            self.model: torch.nn.Module = AuctionTCN(
+                input_dim=int(self.meta["input_dim"]),
+                channels=int(self.meta.get("channels", 64)),
+                kernel_size=int(self.meta.get("kernel_size", 3)),
+            )
+        else:
+            self.model = AuctionGRU(
+                input_dim=int(self.meta["input_dim"]),
+                hidden_size=int(self.meta["hidden_size"]),
+                num_layers=int(self.meta["num_layers"]),
+                dropout=0.0,
+            )
         self.model.load_state_dict(torch.load(ckpt_file, map_location="cpu", weights_only=True))
         self.model.eval()
 

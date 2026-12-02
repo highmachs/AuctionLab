@@ -1,13 +1,16 @@
 #pragma once
 
+#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include "auctionlab/book/order_book.hpp"
 #include "auctionlab/core/config.hpp"
 #include "auctionlab/core/types.hpp"
 #include "auctionlab/events/event.hpp"
 #include "auctionlab/matching/matcher.hpp"
+#include "auctionlab/orders/order.hpp"
 #include "auctionlab/price_discovery/equilibrium.hpp"
 #include "auctionlab/replay/journal.hpp"
 #include "auctionlab/state_machine/session_state_machine.hpp"
@@ -18,7 +21,22 @@ namespace auctionlab {
 struct IndicativeSnapshot {
     TimestampNs timestamp_ns{0};
     SequenceNumber sequence{0};
+    InstrumentId instrument_id{0};
     EquilibriumResult equilibrium;
+};
+
+struct TimedBookSnapshot {
+    TimestampNs timestamp_ns{0};
+    SequenceNumber sequence{0};
+    InstrumentId instrument_id{0};
+    BookSnapshot snapshot;
+};
+
+struct InstrumentSimulationResult {
+    InstrumentId instrument_id{0};
+    EquilibriumResult equilibrium;
+    MatchResult match_result;
+    TransferResult transfer_result;
 };
 
 struct SimulationMetrics {
@@ -66,7 +84,11 @@ struct SimulationResult {
     MatchResult match_result;
     TransferResult transfer_result;
     SimulationMetrics metrics;
+    std::map<InstrumentId, InstrumentSimulationResult> instrument_results;
     std::vector<IndicativeSnapshot> indicative_snapshots;
+    std::vector<TimedBookSnapshot> book_snapshots;
+    std::vector<Order> orders_initial;
+    std::vector<Order> orders_final;
     std::string state_hash;
 };
 
@@ -77,16 +99,27 @@ public:
     SimulationResult run(const std::vector<EventEnvelope>& input_events);
     SimulationResult run_synthetic();
 
+    CheckpointState create_checkpoint(const std::vector<EventEnvelope>& prefix_events);
+    SimulationResult replay_from_checkpoint(const CheckpointState& checkpoint,
+                                            const std::vector<EventEnvelope>& delta_events);
+    SimulationResult replay_from_checkpoint(const std::string& checkpoint_path,
+                                            const std::vector<EventEnvelope>& delta_events);
+
     void export_artifacts(const std::string& output_dir, const SimulationResult& result) const;
     const Journal& journal() const noexcept { return journal_; }
 
 private:
+    SimulationResult run_internal(const std::vector<EventEnvelope>& events,
+                                  const CheckpointState* checkpoint);
+
     ErrorCode process_event(const EventEnvelope& ev,
                             SessionStateMachine& sm,
-                            OrderBook& book,
-                            const Instrument& inst);
+                            std::unordered_map<InstrumentId, OrderBook>& books,
+                            const std::unordered_map<InstrumentId, Instrument>& instruments);
+
     std::string compute_state_hash(const SessionStateMachine& sm,
-                                   const OrderBook& book,
+                                   const std::vector<InstrumentId>& sorted_ids,
+                                   const std::unordered_map<InstrumentId, OrderBook>& books,
                                    const SimulationResult& res) const;
 
     SimulationConfig config_;

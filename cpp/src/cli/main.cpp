@@ -68,12 +68,25 @@ int main(int argc, char** argv) {
 
     // replay
     std::string replay_input;
+    std::string replay_checkpoint;
+    std::string replay_delta;
     std::string replay_config = "configs/simulation/default.yaml";
     bool replay_verify = false;
-    auto* cmd_replay = app.add_subcommand("replay", "Replay event tape and optionally verify determinism");
-    cmd_replay->add_option("-i,--input", replay_input, "Input events.jsonl")->required();
+    auto* cmd_replay = app.add_subcommand("replay", "Replay event tape or checkpoint+delta and optionally verify determinism");
+    cmd_replay->add_option("-i,--input", replay_input, "Input events.jsonl");
+    cmd_replay->add_option("--checkpoint", replay_checkpoint, "Input checkpoint.json");
+    cmd_replay->add_option("--delta", replay_delta, "Delta events.jsonl to replay from checkpoint");
     cmd_replay->add_option("-c,--config", replay_config, "Simulation YAML config");
     cmd_replay->add_flag("--verify", replay_verify, "Verify deterministic replay hash");
+
+    // export-trades
+    std::string export_sim_dir;
+    std::string export_format = "parquet";
+    std::string export_output;
+    auto* cmd_export = app.add_subcommand("export-trades", "Export trades from a simulation directory");
+    cmd_export->add_option("-s,--simulation", export_sim_dir, "Simulation artifact directory")->required();
+    cmd_export->add_option("-f,--format", export_format, "Output format (parquet|json|csv)");
+    cmd_export->add_option("-o,--output", export_output, "Output file path (optional)");
 
     // equilibrium
     std::string eq_input;
@@ -144,9 +157,38 @@ int main(int argc, char** argv) {
 
     if (cmd_replay->parsed()) {
         try {
-            auto events = load_events_jsonl(replay_input);
             auto sim_cfg = load_simulation_config_yaml(replay_config);
             auto ruleset = load_ruleset_yaml(resolve_ruleset_path(sim_cfg.ruleset_id));
+            if (!replay_checkpoint.empty()) {
+                std::vector<EventEnvelope> delta_events;
+                if (!replay_delta.empty()) {
+                    delta_events = load_events_jsonl(replay_delta);
+                }
+                SimulationEngine eng1(sim_cfg, ruleset);
+                auto r1 = eng1.replay_from_checkpoint(replay_checkpoint, delta_events);
+                if (replay_verify) {
+                    SimulationEngine eng2(sim_cfg, ruleset);
+                    auto r2 = eng2.replay_from_checkpoint(replay_checkpoint, delta_events);
+                    if (r1.state_hash != r2.state_hash) {
+                        std::cerr << "Checkpoint replay hash mismatch!\n";
+                        return 4;
+                    }
+                }
+                std::cout << nlohmann::json{
+                                 {"status", "ok"},
+                                 {"mode", "checkpoint_delta"},
+                                 {"delta_events", delta_events.size()},
+                                 {"verified", replay_verify},
+                                 {"state_hash", r1.state_hash}}
+                                 .dump(2)
+                          << "\n";
+                return 0;
+            }
+            if (replay_input.empty()) {
+                std::cerr << "Replay error: --input or --checkpoint is required\n";
+                return 3;
+            }
+            auto events = load_events_jsonl(replay_input);
             SimulationEngine eng1(sim_cfg, ruleset);
             auto r1 = eng1.run(events);
             if (replay_verify) {
@@ -162,6 +204,64 @@ int main(int argc, char** argv) {
         } catch (const std::exception& e) {
             std::cerr << "Replay error: " << e.what() << "\n";
             return 3;
+        }
+    }
+
+    if (cmd_export->parsed()) {
+        try {
+            namespace fs = std::filesystem;
+            fs::path sim_dir(export_sim_dir);
+            fs::path trades_json_path = sim_dir / "trades.json";
+            if (!fs::exists(trades_json_path)) {
+                std::cerr << "Export error: trades.json not found in " << export_sim_dir << "\n";
+                return 3;
+            }
+            if (export_format == "json") {
+                fs::path out_path = export_output.empty() ? (sim_dir / "trades_export.json") : fs::path(export_output);
+                if (out_path != trades_json_path) {
+                    fs::copy_file(trades_json_path, out_path, fs::copy_options::overwrite_existing);
+                }
+                std::cout << nlohmann::json{{"status", "ok"}, {"format", "json"}, {"output", out_path.string()}}.dump(2) << "\n";
+                return 0;
+            }
+            if (export_format == "csv") {
+                std::ifstream in(trades_json_path);
+                nlohmann::json arr;
+                in >> arr;
+                fs::path out_path = export_output.empty() ? (sim_dir / "trades.csv") : fs::path(export_output);
+                std::ofstream out(out_path);
+                out << "trade_id,instrument_id,buy_order_id,sell_order_id,buyer_id,seller_id,execution_price_ticks,quantity,execution_timestamp_ns,stage\n";
+                for (const auto& t : arr) {
+                    out << t.value("trade_id", uint64_t{0}) << ","
+                        << t.value("instrument_id", uint64_t{0}) << ","
+                        << t.value("buy_order_id", uint64_t{0}) << ","
+                        << t.value("sell_order_id", uint64_t{0}) << ","
+                        << t.value("buyer_id", uint64_t{0}) << ","
+                        << t.value("seller_id", uint64_t{0}) << ","
+                        << t.value("execution_price_ticks", int64_t{0}) << ","
+                        << t.value("quantity", int64_t{0}) << ","
+                        << t.value("execution_timestamp_ns", int64_t{0}) << ","
+                        << t.value("stage", 0) << "\n";
+                }
+                std::cout << nlohmann::json{{"status", "ok"}, {"format", "csv"}, {"rows", arr.size()}, {"output", out_path.string()}}.dump(2) << "\n";
+                return 0;
+            }
+            if (export_format == "parquet") {
+                std::string cmd = "uv run python -m auctionlab.data.artifact_exporter --sim-dir \"" + export_sim_dir + "\" --trades-only";
+                int rc = std::system(cmd.c_str());
+                if (rc != 0) {
+                    std::cerr << "Parquet export failed via Python bridge (exit " << rc << ")\n";
+                    return 1;
+                }
+                fs::path out_path = export_output.empty() ? (sim_dir / "trades.parquet") : fs::path(export_output);
+                std::cout << nlohmann::json{{"status", "ok"}, {"format", "parquet"}, {"output", out_path.string()}}.dump(2) << "\n";
+                return 0;
+            }
+            std::cerr << "Unsupported export format: " << export_format << "\n";
+            return 2;
+        } catch (const std::exception& e) {
+            std::cerr << "Export error: " << e.what() << "\n";
+            return 1;
         }
     }
 

@@ -7,9 +7,9 @@ TransferResult TransferEngine::transfer_unmatched(OrderBook& book,
                                                   PriceTicks fallback_or_eq_price_ticks) {
     TransferResult res;
     std::vector<OrderId> to_transfer;
-    for (const auto& [id, ord] : book.all_orders()) {
-        if (ord.is_active_for_matching()) {
-            to_transfer.push_back(id);
+    for (const auto& slot : book.order_pool().slots()) {
+        if (slot.order.is_active_for_matching()) {
+            to_transfer.push_back(slot.order.order_id);
         }
     }
     std::sort(to_transfer.begin(), to_transfer.end());
