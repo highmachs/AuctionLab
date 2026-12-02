@@ -50,8 +50,9 @@ mlflow.db
 .DS_Store
 Thumbs.db
 
-# Local PRD (kept locally, excluded from GitHub)
+# Local private docs (kept locally, excluded from GitHub)
 AuctionLab_PRD.md
+IMPLEMENTATION_STATUS.md
 
 # Local environment overrides (use .env.example as template)
 .env

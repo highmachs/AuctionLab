@@ -11,7 +11,7 @@
 
 **Low-Latency C++20 Exchange Call-Auction Engine · Bit-Exact SHA-256 Replay · Real NSE IEP Conformance · Leakage-Free Temporal ML**
 
-[User Guide](USERGUIDE.md) · [Architecture](docs/architecture.md) · [Matching Rules](docs/matching.md) · [Implementation Status](IMPLEMENTATION_STATUS.md)
+[User Guide](USERGUIDE.md) · [Architecture](docs/architecture.md) · [Matching Rules](docs/matching.md) · [Benchmark Methodology](docs/benchmark_methodology.md)
 
 </div>
 
@@ -98,7 +98,6 @@ For full CLI usage, Python ML workflows, and dashboard options, see **[USERGUIDE
 - [ML Pipeline](docs/ml_pipeline.md)
 - [Data Dictionary](docs/data_dictionary.md)
 - [Benchmark Methodology](docs/benchmark_methodology.md)
-- [Implementation Status](IMPLEMENTATION_STATUS.md)
 
 <div align="center">
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0284c7,50:1e293b,100:0f172a&height=100&section=footer" width="100%" alt="AuctionLab Footer" />
