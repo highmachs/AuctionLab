@@ -53,6 +53,7 @@ Thumbs.db
 # Local private docs (kept locally, excluded from GitHub)
 AuctionLab_PRD.md
 IMPLEMENTATION_STATUS.md
+linkedin.md
 
 # Local environment overrides (use .env.example as template)
 .env
